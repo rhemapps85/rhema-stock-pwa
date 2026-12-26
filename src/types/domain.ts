@@ -285,6 +285,11 @@ export interface AuditLogEntry {
   detalle: string;
 }
 
+export interface TeamMember {
+  email: string;
+  rol: UserRole;
+}
+
 export interface BusinessConfig {
   nombreNegocio: string;
   presetActivo: string;
@@ -296,6 +301,7 @@ export interface BusinessConfig {
   modoDemo: boolean;
   rubrosGasto: string[];
   rubrosIngreso: string[];
+  equipoAutorizado?: TeamMember[];
   ultimaSincronizacion?: string;
 }
 

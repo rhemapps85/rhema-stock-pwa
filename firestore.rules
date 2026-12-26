@@ -1,11 +1,11 @@
 rules_version = '2';
 
 // Assumed Data Model:
-// 1. Collection workspaces/{userId} (ID: Firebase Auth UID) -> fields: ownerUid (string, required, immutable), nombreNegocio (string, required, size <= 120), createdAt (timestamp, required, immutable), updatedAt (timestamp, required)
-// 2. Subcollection workspaces/{userId}/collections/{colId} (ID: entity name) -> fields: ownerUid (string, required, immutable), collectionName (string, required, size <= 60), updatedAt (timestamp, required), updatedBy (string, optional, size <= 120), itemsJson (string, required, size <= 900000)
+// 1. Collection workspaces/{workspaceId} (ID: 'main' or owner UID) -> fields: ownerUid (string, required, immutable), nombreNegocio (string, required, size <= 120), invitedEmails (list of string, optional, size <= 50), memberRoles (map of email->role, optional, size <= 50), createdAt (timestamp, required, immutable), updatedAt (timestamp, required)
+// 2. Subcollection workspaces/{workspaceId}/collections/{colId} (ID: entity name) -> fields: ownerUid (string, required, immutable), collectionName (string, required, size <= 60), updatedAt (timestamp, required), updatedBy (string, optional, size <= 120), itemsJson (string, required, size <= 900000)
 // Access Matrix:
-// - workspaces/{userId}: get/list/delete -> owner only (request.auth.uid == userId); create -> owner only (ownerUid == request.auth.uid); update -> owner only (ownerUid, createdAt immutable)
-// - workspaces/{userId}/collections/{colId}: get/list/delete -> owner only; create -> owner only (ownerUid == request.auth.uid); update -> owner only (ownerUid immutable)
+// - workspaces/{workspaceId}: get/list -> owner admin (rhemapps85@gmail.com, verified) or verified email in invitedEmails; create/update/delete -> owner admin only (ownerUid, createdAt immutable)
+// - workspaces/{workspaceId}/collections/{colId}: get/list -> owner admin or verified email in parent invitedEmails; create/update -> owner admin or invited member with role in ['Administrador', 'Operador'] (ownerUid == parent ownerUid and immutable); delete -> owner admin only
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -13,8 +13,36 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function isAdmin() {
+      return isAuthenticated()
+        && request.auth.token.email.lower() == 'rhemapps85@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
     function isOwner(userId) {
       return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isInvitedToWorkspace(wsData) {
+      return isAuthenticated()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email.lower() in wsData.get('invitedEmails', []);
+    }
+
+    function isMemberOfWorkspace(workspaceId) {
+      return isAdmin() || (
+        isAuthenticated()
+        && request.auth.token.email_verified == true
+        && exists(/databases/$(database)/documents/workspaces/$(workspaceId))
+        && request.auth.token.email.lower() in get(/databases/$(database)/documents/workspaces/$(workspaceId)).data.get('invitedEmails', [])
+      );
+    }
+
+    function canWriteWorkspaceCollections(workspaceId) {
+      return isAdmin() || (
+        isMemberOfWorkspace(workspaceId)
+        && get(/databases/$(database)/documents/workspaces/$(workspaceId)).data.get('memberRoles', {}).get(request.auth.token.email.lower(), 'Solo lectura') in ['Administrador', 'Operador']
+      );
     }
 
     function hasRequiredFields(fields) {
@@ -31,13 +59,15 @@ service cloud.firestore {
 
     function isValidWorkspace(data) {
       return hasRequiredFields(['ownerUid', 'nombreNegocio', 'createdAt', 'updatedAt'])
-        && hasOnlyAllowedFields(['ownerUid', 'nombreNegocio', 'createdAt', 'updatedAt'])
+        && hasOnlyAllowedFields(['ownerUid', 'nombreNegocio', 'invitedEmails', 'memberRoles', 'createdAt', 'updatedAt'])
         && data.ownerUid is string
         && data.ownerUid.size() > 0
         && data.ownerUid.size() <= 128
         && data.nombreNegocio is string
         && data.nombreNegocio.size() > 0
         && data.nombreNegocio.size() <= 120
+        && (!('invitedEmails' in data) || (data.invitedEmails is list && data.invitedEmails.size() <= 50 && data.invitedEmails.toSet().size() == data.invitedEmails.size()))
+        && (!('memberRoles' in data) || (data.memberRoles is map && data.memberRoles.size() <= 50))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -57,23 +87,26 @@ service cloud.firestore {
         && data.itemsJson.size() <= 900000;
     }
 
-    match /workspaces/{userId} {
-      allow get, list, delete: if isOwner(userId);
-      allow create: if isOwner(userId)
+    match /workspaces/{workspaceId} {
+      allow get: if isAdmin() || isOwner(workspaceId) || (resource != null && isInvitedToWorkspace(resource.data));
+      allow list: if isAdmin() || isInvitedToWorkspace(resource.data);
+      allow create: if isAdmin()
         && isValidWorkspace(request.resource.data)
-        && request.resource.data.ownerUid == userId;
-      allow update: if isOwner(userId)
+        && request.resource.data.ownerUid == request.auth.uid;
+      allow update: if isAdmin()
         && isValidWorkspace(request.resource.data)
         && areImmutableFieldsUnchanged(['ownerUid', 'createdAt']);
+      allow delete: if isAdmin();
 
       match /collections/{colId} {
-        allow get, list, delete: if isOwner(userId);
-        allow create: if isOwner(userId)
+        allow get, list: if isOwner(workspaceId) || isMemberOfWorkspace(workspaceId);
+        allow create: if canWriteWorkspaceCollections(workspaceId)
           && isValidCollectionDoc(request.resource.data)
-          && request.resource.data.ownerUid == userId;
-        allow update: if isOwner(userId)
+          && request.resource.data.ownerUid == get(/databases/$(database)/documents/workspaces/$(workspaceId)).data.ownerUid;
+        allow update: if canWriteWorkspaceCollections(workspaceId)
           && isValidCollectionDoc(request.resource.data)
           && areImmutableFieldsUnchanged(['ownerUid']);
+        allow delete: if isAdmin() || isOwner(workspaceId);
       }
     }
   }

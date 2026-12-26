@@ -2,7 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { createBlankBusinessState, createPaletasDemoState } from '../data/demoPreset';
 import { auth, signInWithGooglePopup, signOutFirebase } from '../firebase';
-import { pushStateToFirestore, subscribeToFirestoreWorkspace } from '../services/firestoreSync';
+import {
+  migrateLegacyWorkspaceIfNeeded,
+  pushStateToFirestore,
+  subscribeToFirestoreWorkspace,
+} from '../services/firestoreSync';
 import { fetchFromGoogleSheets, syncWithGoogleSheets } from '../services/sheetsSync';
 import type { AppState, BusinessConfig } from '../types/domain';
 import type { ActionResult } from './engine';
@@ -94,32 +98,48 @@ export function useAppStore() {
       return;
     }
 
-    const unsub = subscribeToFirestoreWorkspace(firebaseUser.uid, (remotePartial, hasRemoteData) => {
-      if (!hasRemoteData) {
-        if (!seededFirestoreRef.current) {
-          seededFirestoreRef.current = true;
-          void pushStateToFirestore(firebaseUser.uid, stateRef.current).catch((err) => {
-            showToast('error', err instanceof Error ? err.message : 'Error inicializando Firestore.');
-          });
+    const userEmail = firebaseUser.email || '';
+    const unsub = subscribeToFirestoreWorkspace(
+      userEmail,
+      (remotePartial, hasRemoteData, resolvedRole) => {
+        if (!hasRemoteData) {
+          if (!seededFirestoreRef.current) {
+            seededFirestoreRef.current = true;
+            void (async () => {
+              const legacy = await migrateLegacyWorkspaceIfNeeded(firebaseUser.uid);
+              const seedState = legacy ? { ...stateRef.current, ...legacy } : stateRef.current;
+              await pushStateToFirestore(firebaseUser.uid, seedState);
+            })().catch((err) => {
+              showToast(
+                'error',
+                err instanceof Error ? err.message : 'Error inicializando Firestore.'
+              );
+            });
+          }
+          return;
         }
-        return;
-      }
 
-      setState((prev) => {
-        if (prev.syncQueue.length > 0) return prev;
-        return {
-          ...prev,
-          ...remotePartial,
-          config: {
-            ...prev.config,
-            ...(remotePartial.config || {}),
-            appsScriptUrl: prev.config.appsScriptUrl,
-            ultimaSincronizacion: new Date().toISOString(),
-          },
-          syncQueue: [],
-        };
-      });
-    });
+        setState((prev) => {
+          if (prev.syncQueue.length > 0) return prev;
+          return {
+            ...prev,
+            ...remotePartial,
+            config: {
+              ...prev.config,
+              ...(remotePartial.config || {}),
+              usuarioActual: firebaseUser.displayName || userEmail || prev.config.usuarioActual,
+              rolActual: resolvedRole || prev.config.rolActual,
+              appsScriptUrl: prev.config.appsScriptUrl,
+              ultimaSincronizacion: new Date().toISOString(),
+            },
+            syncQueue: [],
+          };
+        });
+      },
+      (deniedMsg) => {
+        showToast('error', deniedMsg);
+      }
+    );
 
     return () => unsub();
   }, [firebaseUser, showToast]);
