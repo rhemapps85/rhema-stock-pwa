@@ -295,9 +295,18 @@ export function useAppStore() {
       if (res.ok && res.data) {
         setState((prev) => {
           if (prev.syncQueue.length > 0) return prev;
+          const localImgMap = new Map(prev.products.map((p) => [p.id, p.imagenUrl]));
+          const mergedProducts = res.data?.products
+            ? res.data.products.map((p) => ({
+                ...p,
+                imagenUrl:
+                  p.imagenUrl !== undefined ? p.imagenUrl : localImgMap.get(p.id),
+              }))
+            : prev.products;
           return {
             ...prev,
             ...res.data,
+            products: mergedProducts,
             config: {
               ...prev.config,
               ...(res.data?.config || {}),

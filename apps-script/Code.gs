@@ -5,7 +5,7 @@
 
 var SHEET_SCHEMAS = {
   Categorias: ['id', 'nombre', 'prefijoSku', 'descripcion', 'categoriaPadreId', 'color', 'stockMinimoDefault', 'permitirVentaSinStock', 'estado', 'creadoEn'],
-  Productos: ['id', 'sku', 'nombre', 'categoriaId', 'subcategoriaId', 'unidad', 'costoUnitarioNIO', 'precioVentaNIO', 'stockActual', 'stockReservado', 'stockMinimo', 'activo', 'creadoEn'],
+  Productos: ['id', 'sku', 'nombre', 'categoriaId', 'subcategoriaId', 'unidad', 'costoUnitarioNIO', 'precioVentaNIO', 'stockActual', 'stockReservado', 'stockMinimo', 'activo', 'creadoEn', 'imagenUrl'],
   Movimientos_Inventario: ['id', 'fecha', 'productoId', 'productoNombre', 'categoriaId', 'tipo', 'cantidad', 'stockAnterior', 'stockNuevo', 'costoUnitarioNIO', 'referenciaTipo', 'referenciaId', 'usuario', 'notas'],
   Compras: ['id', 'numero', 'fecha', 'proveedor', 'metodoPago', 'cuentaId', 'moneda', 'tasaCambio', 'totalNIO', 'totalUSD', 'estadoPago', 'notas', 'usuario'],
   Detalle_Compras: ['id', 'compraId', 'productoId', 'productoNombre', 'categoriaId', 'cantidad', 'costoUnitarioNIO', 'subtotalNIO'],
@@ -31,7 +31,7 @@ function setupSheets() {
       sheet = ss.insertSheet(sheetName);
     }
     var headers = SHEET_SCHEMAS[sheetName];
-    if (sheet.getLastRow() === 0) {
+    if (sheet.getLastRow() === 0 || sheet.getLastColumn() < headers.length) {
       sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
       sheet.getRange(1, 1, 1, headers.length).setFontWeight('bold').setBackground('#0F172A').setFontColor('#FFFFFF');
       sheet.setFrozenRows(1);
