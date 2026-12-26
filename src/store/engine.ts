@@ -380,10 +380,18 @@ export function registerPurchase(
     });
 
     const newStock = prod.stockActual + l.cantidad;
+    const weightedAvgCost =
+      prod.stockActual > 0 && newStock > 0
+        ? round2(
+            (prod.stockActual * prod.costoUnitarioNIO + l.cantidad * l.costoUnitarioNIO) /
+              newStock
+          )
+        : round2(l.costoUnitarioNIO);
+
     updatedProducts[prodIdx] = {
       ...prod,
       stockActual: newStock,
-      costoUnitarioNIO: round2(l.costoUnitarioNIO),
+      costoUnitarioNIO: weightedAvgCost,
     };
 
     newMovements.push({

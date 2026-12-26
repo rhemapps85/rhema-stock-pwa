@@ -193,5 +193,23 @@ describe('Rhema Stock - Cálculos financieros y validaciones', () => {
     expect(editFlow.state.accounts.find((a) => a.id === banpro!.id)?.saldoActual).toBe(3500);
     expect(editFlow.state.cashFlow[0].descripcion).toBe('Pago corregido');
   });
+
+  it('calcula Costo Promedio Ponderado (CPP) al registrar compras con distinto costo', () => {
+    const state = createPaletasDemoState();
+    // PRD-001 tiene stockActual=120 y costoUnitarioNIO=14 (valor 1680)
+    // Compramos 80 unidades a C$ 24 (valor 1920) -> total 200 u., valor 3600 -> CPP = 18
+    const res = registerPurchase(state, {
+      fecha: new Date().toISOString(),
+      proveedor: 'Proveedor CPP',
+      metodoPago: 'Efectivo',
+      cuentaId: 'CTA-001',
+      moneda: 'NIO',
+      lineas: [{ productoId: 'PRD-001', cantidad: 80, costoUnitarioNIO: 24 }],
+    });
+    expect(res.ok).toBe(true);
+    const updated = res.state.products.find((p) => p.id === 'PRD-001');
+    expect(updated?.stockActual).toBe(200);
+    expect(updated?.costoUnitarioNIO).toBe(18);
+  });
 });
 
