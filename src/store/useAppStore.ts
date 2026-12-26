@@ -3,6 +3,8 @@ import { onAuthStateChanged, type User } from 'firebase/auth';
 import { createBlankBusinessState, createPaletasDemoState } from '../data/demoPreset';
 import { auth, signInWithGooglePopup, signOutFirebase } from '../firebase';
 import {
+  FIRESTORE_COLLECTIONS,
+  type FirestoreCollectionKey,
   migrateLegacyWorkspaceIfNeeded,
   pushStateToFirestore,
   subscribeToFirestoreWorkspace,
@@ -39,6 +41,15 @@ export function useAppStore() {
   const [toast, setToast] = useState<{ type: 'success' | 'error' | 'info'; message: string } | null>(
     null
   );
+  const dirtyCollectionsRef = useRef<Set<FirestoreCollectionKey>>(new Set());
+
+  const markDirtyCollections = useCallback((prev: AppState, next: AppState) => {
+    for (const key of FIRESTORE_COLLECTIONS) {
+      if (prev[key] !== next[key]) {
+        dirtyCollectionsRef.current.add(key);
+      }
+    }
+  }, []);
 
   // Normalize 127.0.0.1 to localhost for Firebase Auth popup compatibility
   useEffect(() => {
@@ -120,7 +131,29 @@ export function useAppStore() {
         }
 
         setState((prev) => {
-          if (prev.syncQueue.length > 0) return prev;
+          if (prev.syncQueue.length > 0) {
+            const dirty = dirtyCollectionsRef.current;
+            const merged: AppState = { ...prev };
+            let changed = false;
+            for (const key of FIRESTORE_COLLECTIONS) {
+              if (!dirty.has(key) && remotePartial[key] !== undefined) {
+                (merged as unknown as Record<string, unknown>)[key] = remotePartial[key];
+                changed = true;
+              }
+            }
+            if (!changed) return prev;
+            if (!dirty.has('config') && remotePartial.config) {
+              merged.config = {
+                ...prev.config,
+                ...remotePartial.config,
+                usuarioActual: firebaseUser.displayName || userEmail || prev.config.usuarioActual,
+                rolActual: resolvedRole || prev.config.rolActual,
+                appsScriptUrl: prev.config.appsScriptUrl,
+                ultimaSincronizacion: new Date().toISOString(),
+              };
+            }
+            return merged;
+          }
           return {
             ...prev,
             ...remotePartial,
@@ -170,6 +203,7 @@ export function useAppStore() {
         showToast('error', res.error || 'No se pudo completar la operación.');
         return false;
       }
+      markDirtyCollections(stateRef.current, res.state);
       const nextState =
         firebaseUser && res.state.syncQueue.length === 0
           ? {
@@ -191,7 +225,7 @@ export function useAppStore() {
       if (successMessage) showToast('success', successMessage);
       return true;
     },
-    [firebaseUser, showToast]
+    [firebaseUser, markDirtyCollections, showToast]
   );
 
   const enqueueSyncItem = (prev: AppState, entity: string, payload: unknown) => {
@@ -211,6 +245,7 @@ export function useAppStore() {
 
   const updateConfig = useCallback(
     (partial: Partial<BusinessConfig>) => {
+      dirtyCollectionsRef.current.add('config');
       setState((prev) => {
         const nextConfig = { ...prev.config, ...partial };
         const nextPrev = { ...prev, config: nextConfig };
@@ -226,6 +261,9 @@ export function useAppStore() {
 
   const loadPaletasDemo = useCallback(
     (customName?: string) => {
+      for (const key of FIRESTORE_COLLECTIONS) {
+        dirtyCollectionsRef.current.add(key);
+      }
       setState((prev) => {
         const next = createPaletasDemoState(customName);
         const url = prev.config.appsScriptUrl;
@@ -242,6 +280,9 @@ export function useAppStore() {
 
   const startBlankBusiness = useCallback(
     (nombreNegocio: string) => {
+      for (const key of FIRESTORE_COLLECTIONS) {
+        dirtyCollectionsRef.current.add(key);
+      }
       setState((prev) => {
         const next = createBlankBusinessState(nombreNegocio);
         const url = prev.config.appsScriptUrl;
@@ -269,9 +310,15 @@ export function useAppStore() {
     let message = 'Sincronizado en tiempo real con Firestore.';
     const timestamp = new Date().toISOString();
 
+    const dirtyKeys = Array.from(dirtyCollectionsRef.current);
+
     if (firebaseUser) {
       try {
-        await pushStateToFirestore(firebaseUser.uid, current);
+        await pushStateToFirestore(
+          firebaseUser.uid,
+          current,
+          dirtyKeys.length > 0 ? dirtyKeys : undefined
+        );
       } catch (err) {
         ok = false;
         lastSyncErrorAtRef.current = Date.now();
@@ -288,6 +335,9 @@ export function useAppStore() {
 
     setSyncing(false);
     if (ok) {
+      for (const key of dirtyKeys) {
+        dirtyCollectionsRef.current.delete(key);
+      }
       lastSyncErrorAtRef.current = 0;
       setState((prev) => {
         const next: AppState = {

@@ -142,12 +142,18 @@ export async function migrateLegacyWorkspaceIfNeeded(uid: string): Promise<Parti
 /**
  * Writes the full AppState into workspaces/main/collections/{colId} using an atomic batch.
  */
-export async function pushStateToFirestore(uid: string, state: AppState): Promise<void> {
+export async function pushStateToFirestore(
+  uid: string,
+  state: AppState,
+  dirtyKeys?: FirestoreCollectionKey[]
+): Promise<void> {
   const ownerUid = await ensureSharedWorkspaceDoc(uid, state);
   const batch = writeBatch(db);
   const updatedBy = auth.currentUser?.email || state.config.usuarioActual || 'Usuario';
+  const keysToWrite =
+    dirtyKeys && dirtyKeys.length > 0 ? dirtyKeys : FIRESTORE_COLLECTIONS;
 
-  for (const key of FIRESTORE_COLLECTIONS) {
+  for (const key of keysToWrite) {
     const colRef = doc(db, 'workspaces', SHARED_WORKSPACE_ID, 'collections', key);
     const value = state[key] ?? [];
     batch.set(colRef, {
