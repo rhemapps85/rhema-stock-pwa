@@ -523,6 +523,185 @@ export function registerPurchase(
   return { ok: true, state: nextState };
 }
 
+function reversePurchaseImpact(
+  state: AppState,
+  oldPurchase: Purchase,
+  adminOverride = false
+): ActionResult {
+  const periodCheck = canWriteInPeriod(state, oldPurchase.fecha, adminOverride);
+  if (!periodCheck.allowed) return { ok: false, error: periodCheck.reason, state };
+
+  if (oldPurchase.metodoPago === 'Crédito') {
+    const cxp = state.payables.find((p) => p.compraId === oldPurchase.id);
+    if (cxp) {
+      const hasPayments =
+        state.payablePayments.some((pp) => pp.cxpId === cxp.id) ||
+        cxp.estado !== 'Pendiente' ||
+        round2(cxp.saldoPendienteNIO) < round2(cxp.montoOriginalNIO - 0.01);
+      if (hasPayments) {
+        return {
+          ok: false,
+          error:
+            'Esta compra a crédito ya tiene pagos registrados en Cuentas por Pagar. No se puede modificar ni anular.',
+          state,
+        };
+      }
+    }
+  }
+
+  let updatedProducts = [...state.products];
+  for (const l of oldPurchase.lineas) {
+    const idx = updatedProducts.findIndex((p) => p.id === l.productoId);
+    if (idx === -1) continue;
+    const prod = updatedProducts[idx];
+    const remainingStock = prod.stockActual - l.cantidad;
+    if (remainingStock < 0) {
+      return {
+        ok: false,
+        error: `No se puede revertir "${prod.nombre}": parte de ese stock ya fue vendido (stock actual: ${prod.stockActual}, compra: ${l.cantidad}).`,
+        state,
+      };
+    }
+    const totalValBefore = round2(prod.stockActual * prod.costoUnitarioNIO - l.subtotalNIO);
+    const revertedCost =
+      remainingStock > 0 && totalValBefore > 0
+        ? round2(totalValBefore / remainingStock)
+        : prod.costoUnitarioNIO;
+
+    updatedProducts[idx] = {
+      ...prod,
+      stockActual: remainingStock,
+      costoUnitarioNIO: revertedCost,
+    };
+  }
+
+  let accounts = state.accounts;
+  if (oldPurchase.metodoPago !== 'Crédito' && oldPurchase.cuentaId) {
+    const acc = accounts.find((a) => a.id === oldPurchase.cuentaId);
+    if (acc) {
+      const revertAmount = acc.moneda === 'NIO' ? oldPurchase.totalNIO : oldPurchase.totalUSD;
+      accounts = accounts.map((a) =>
+        a.id === acc.id ? { ...a, saldoActual: round2(a.saldoActual + revertAmount) } : a
+      );
+    }
+  }
+
+  const nextState: AppState = {
+    ...state,
+    products: updatedProducts,
+    accounts,
+    movements: state.movements.filter(
+      (m) => !(m.referenciaTipo === 'Compra' && m.referenciaId === oldPurchase.id)
+    ),
+    cashFlow: state.cashFlow.filter(
+      (c) => !(c.referenciaTipo === 'Compra' && c.referenciaId === oldPurchase.id)
+    ),
+    payables: state.payables.filter((p) => p.compraId !== oldPurchase.id),
+    purchases: state.purchases.filter((p) => p.id !== oldPurchase.id),
+  };
+
+  return { ok: true, state: nextState };
+}
+
+export function cancelPurchase(
+  state: AppState,
+  purchaseId: string,
+  adminOverride = false
+): ActionResult {
+  const oldPurchase = state.purchases.find((p) => p.id === purchaseId);
+  if (!oldPurchase) return { ok: false, error: 'Compra no encontrada.', state };
+
+  const reversed = reversePurchaseImpact(state, oldPurchase, adminOverride);
+  if (!reversed.ok) return reversed;
+
+  const nextState: AppState = {
+    ...reversed.state,
+    auditLog: appendAudit(
+      reversed.state,
+      'Compras',
+      'ANULAR_COMPRA',
+      oldPurchase.id,
+      `Anulada ${oldPurchase.numero} (${oldPurchase.proveedor}) por C$ ${oldPurchase.totalNIO}`
+    ),
+    syncQueue: enqueueSync(reversed.state, 'purchases', { cancelledId: oldPurchase.id }),
+  };
+
+  return { ok: true, state: nextState };
+}
+
+export function updatePurchase(
+  state: AppState,
+  purchaseId: string,
+  input: {
+    fecha?: string;
+    proveedor: string;
+    metodoPago: PaymentMethod;
+    cuentaId?: string;
+    moneda: CurrencyCode;
+    fechaVencimiento?: string;
+    gastosAdicionalesNIO?: number;
+    notas?: string;
+    adminOverride?: boolean;
+    lineas: Array<{ productoId: string; cantidad: number; costoUnitarioNIO: number }>;
+  }
+): ActionResult {
+  const oldPurchase = state.purchases.find((p) => p.id === purchaseId);
+  if (!oldPurchase) return { ok: false, error: 'Compra no encontrada.', state };
+
+  const reversed = reversePurchaseImpact(state, oldPurchase, input.adminOverride);
+  if (!reversed.ok) return { ok: false, error: reversed.error, state };
+
+  const applied = registerPurchase(reversed.state, {
+    ...input,
+    fecha: input.fecha || oldPurchase.fecha,
+  });
+  if (!applied.ok) return { ok: false, error: applied.error, state };
+
+  const newCreated = applied.state.purchases[0];
+  const updatedPurchase: Purchase = {
+    ...newCreated,
+    id: oldPurchase.id,
+    numero: oldPurchase.numero,
+  };
+
+  const nextState: AppState = {
+    ...applied.state,
+    purchases: [
+      updatedPurchase,
+      ...applied.state.purchases.filter((p) => p.id !== newCreated.id),
+    ],
+    movements: applied.state.movements.map((m) =>
+      m.referenciaTipo === 'Compra' && m.referenciaId === newCreated.id
+        ? { ...m, referenciaId: oldPurchase.id }
+        : m
+    ),
+    cashFlow: applied.state.cashFlow.map((c) =>
+      c.referenciaTipo === 'Compra' && c.referenciaId === newCreated.id
+        ? {
+            ...c,
+            referenciaId: oldPurchase.id,
+            descripcion: `Compra ${oldPurchase.numero} - ${updatedPurchase.proveedor}`,
+          }
+        : c
+    ),
+    payables: applied.state.payables.map((p) =>
+      p.compraId === newCreated.id
+        ? { ...p, compraId: oldPurchase.id, compraNumero: oldPurchase.numero }
+        : p
+    ),
+    auditLog: appendAudit(
+      applied.state,
+      'Compras',
+      'EDITAR_COMPRA',
+      oldPurchase.id,
+      `Editada ${oldPurchase.numero} (${updatedPurchase.proveedor}) por C$ ${updatedPurchase.totalNIO}`
+    ),
+    syncQueue: enqueueSync(applied.state, 'purchases', updatedPurchase),
+  };
+
+  return { ok: true, state: nextState };
+}
+
 export function registerSale(
   state: AppState,
   input: {

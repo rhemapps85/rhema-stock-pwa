@@ -1,9 +1,9 @@
 import React, { useMemo, useState } from 'react';
-import { Plus, ShoppingBag, Trash2 } from 'lucide-react';
+import { Edit2, Plus, ShoppingBag, Trash2 } from 'lucide-react';
 import { Modal } from '../components/ui/Modal';
-import { registerPurchase } from '../store/engine';
+import { cancelPurchase, registerPurchase, updatePurchase } from '../store/engine';
 import type { ActionResult } from '../store/engine';
-import type { AppState, CurrencyCode, PaymentMethod } from '../types/domain';
+import type { AppState, CurrencyCode, PaymentMethod, Purchase } from '../types/domain';
 import { formatDateTimeNI, formatMoney, round2 } from '../utils/formatters';
 
 interface Props {
@@ -13,6 +13,7 @@ interface Props {
 
 export const PurchasesModule: React.FC<Props> = ({ state, applyAction }) => {
   const [modalOpen, setModalOpen] = useState(false);
+  const [editingPurchase, setEditingPurchase] = useState<Purchase | null>(null);
   const [catFilter, setCatFilter] = useState('ALL');
   const [selectedProdId, setSelectedProdId] = useState('');
   const [qty, setQty] = useState(10);
@@ -60,28 +61,65 @@ export const PurchasesModule: React.FC<Props> = ({ state, applyAction }) => {
   );
   const totalNIO = round2(subtotalProductosNIO + Math.max(0, gastosAdicionalesNIO || 0));
 
+  const openNewPurchase = () => {
+    setEditingPurchase(null);
+    setProveedor('');
+    setMetodoPago('Efectivo');
+    setCuentaId(state.accounts.find((a) => a.activo)?.id || state.accounts[0]?.id || '');
+    setMoneda(state.config.monedaBaseReportes);
+    setGastosAdicionalesNIO(0);
+    setLines([]);
+    setModalOpen(true);
+  };
+
+  const openEditPurchase = (p: Purchase) => {
+    setEditingPurchase(p);
+    setProveedor(p.proveedor);
+    setMetodoPago(p.metodoPago);
+    setCuentaId(p.cuentaId || state.accounts.find((a) => a.activo)?.id || '');
+    setMoneda(p.moneda);
+    setGastosAdicionalesNIO(p.gastosAdicionalesNIO || 0);
+    setLines(
+      p.lineas.map((l) => ({
+        productoId: l.productoId,
+        nombre: l.productoNombre,
+        cantidad: l.cantidad,
+        costoUnitarioNIO: l.costoUnitarioNIO,
+      }))
+    );
+    setModalOpen(true);
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const ok = applyAction(
-      (prev) =>
-        registerPurchase(prev, {
-          fecha: new Date().toISOString(),
-          proveedor,
-          metodoPago,
-          cuentaId: metodoPago === 'Crédito' ? undefined : cuentaId,
-          moneda,
-          fechaVencimiento: metodoPago === 'Crédito' ? fechaVencimiento : undefined,
-          gastosAdicionalesNIO,
-          lineas: lines.map((l) => ({
-            productoId: l.productoId,
-            cantidad: l.cantidad,
-            costoUnitarioNIO: l.costoUnitarioNIO,
-          })),
-        }),
-      'Compra registrada e inventario actualizado.'
-    );
+    const payload = {
+      fecha: editingPurchase ? editingPurchase.fecha : new Date().toISOString(),
+      proveedor,
+      metodoPago,
+      cuentaId: metodoPago === 'Crédito' ? undefined : cuentaId,
+      moneda,
+      fechaVencimiento: metodoPago === 'Crédito' ? fechaVencimiento : undefined,
+      gastosAdicionalesNIO,
+      lineas: lines.map((l) => ({
+        productoId: l.productoId,
+        cantidad: l.cantidad,
+        costoUnitarioNIO: l.costoUnitarioNIO,
+      })),
+    };
+
+    const ok = editingPurchase
+      ? applyAction(
+          (prev) => updatePurchase(prev, editingPurchase.id, payload),
+          `Compra ${editingPurchase.numero} actualizada.`
+        )
+      : applyAction(
+          (prev) => registerPurchase(prev, payload),
+          'Compra registrada e inventario actualizado.'
+        );
+
     if (ok) {
       setModalOpen(false);
+      setEditingPurchase(null);
       setProveedor('');
       setGastosAdicionalesNIO(0);
       setLines([]);
@@ -99,7 +137,7 @@ export const PurchasesModule: React.FC<Props> = ({ state, applyAction }) => {
         </div>
         <button
           type="button"
-          onClick={() => setModalOpen(true)}
+          onClick={openNewPurchase}
           className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E3A8A] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#0F172A]"
         >
           <Plus className="h-4 w-4" /> Registrar Compra
@@ -117,6 +155,7 @@ export const PurchasesModule: React.FC<Props> = ({ state, applyAction }) => {
                 <th className="py-3 px-4">Método</th>
                 <th className="py-3 px-4">Estado Pago</th>
                 <th className="py-3 px-4 text-right">Total</th>
+                <th className="py-3 px-4 text-right">Acciones</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -124,7 +163,14 @@ export const PurchasesModule: React.FC<Props> = ({ state, applyAction }) => {
                 <tr key={p.id} className="hover:bg-slate-50/70">
                   <td className="py-2.5 px-4 font-mono font-semibold text-slate-800">{p.numero}</td>
                   <td className="py-2.5 px-4 text-slate-600">{formatDateTimeNI(p.fecha)}</td>
-                  <td className="py-2.5 px-4 font-medium text-slate-900">{p.proveedor}</td>
+                  <td className="py-2.5 px-4 font-medium text-slate-900">
+                    {p.proveedor}
+                    {p.gastosAdicionalesNIO ? (
+                      <span className="block text-[10px] text-amber-700">
+                        Incl. envío/otros: {formatMoney(p.gastosAdicionalesNIO, cur, rate)}
+                      </span>
+                    ) : null}
+                  </td>
                   <td className="py-2.5 px-4 text-slate-600">{p.metodoPago}</td>
                   <td className="py-2.5 px-4">
                     <span
@@ -142,11 +188,42 @@ export const PurchasesModule: React.FC<Props> = ({ state, applyAction }) => {
                   <td className="py-2.5 px-4 text-right font-semibold text-slate-900">
                     {formatMoney(p.totalNIO, cur, rate)}
                   </td>
+                  <td className="py-2.5 px-4 text-right">
+                    <div className="inline-flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => openEditPurchase(p)}
+                        className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
+                        title="Editar compra"
+                      >
+                        <Edit2 className="h-3 w-3" /> Editar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (
+                            window.confirm(
+                              `¿Anular la compra ${p.numero}? Se revertirá el stock, CPP y caja/CxP asociados.`
+                            )
+                          ) {
+                            applyAction(
+                              (prev) => cancelPurchase(prev, p.id),
+                              `Compra ${p.numero} anulada.`
+                            );
+                          }
+                        }}
+                        className="rounded-md p-1.5 text-rose-500 hover:bg-rose-50"
+                        title="Anular compra"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </td>
                 </tr>
               ))}
               {state.purchases.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="py-10 text-center text-xs text-slate-400">
+                  <td colSpan={7} className="py-10 text-center text-xs text-slate-400">
                     No hay compras registradas.
                   </td>
                 </tr>
@@ -158,9 +235,20 @@ export const PurchasesModule: React.FC<Props> = ({ state, applyAction }) => {
 
       <Modal
         open={modalOpen}
-        onClose={() => setModalOpen(false)}
-        title="Nueva Compra a Proveedor"
-        subtitle="Filtra por categoría para agregar líneas rápidamente"
+        onClose={() => {
+          setModalOpen(false);
+          setEditingPurchase(null);
+        }}
+        title={
+          editingPurchase
+            ? `Editar Compra ${editingPurchase.numero}`
+            : 'Nueva Compra a Proveedor'
+        }
+        subtitle={
+          editingPurchase
+            ? 'Al guardar, se revertirá el movimiento anterior y se recalcularán stock, CPP y caja/CxP'
+            : 'Filtra por categoría para agregar líneas rápidamente'
+        }
         maxWidth="max-w-3xl"
       >
         <form onSubmit={handleSubmit} className="space-y-4 text-xs">

@@ -13,6 +13,8 @@ import {
   upsertAccount,
   upsertContact,
   deleteContact,
+  updatePurchase,
+  cancelPurchase,
 } from '../store/engine';
 import {
   computeCategoryPerformance,
@@ -259,6 +261,59 @@ describe('Rhema Stock - Cálculos financieros y validaciones', () => {
     const updated = res.state.products.find((p) => p.id === 'PRD-007');
     expect(updated?.stockActual).toBe(10);
     expect(updated?.costoUnitarioNIO).toBe(120);
+  });
+
+  it('permite editar y anular compras recalculando stock, CPP y caja, y bloquea si CxP tiene abonos', () => {
+    let state = createPaletasDemoState();
+    // Bloquear edición de CMP-1002 porque CXP-0001 ya tiene abono PCXP-0001
+    const blockedEdit = updatePurchase(state, 'CMP-1002', {
+      proveedor: 'Otro',
+      metodoPago: 'Crédito',
+      moneda: 'NIO',
+      lineas: [{ productoId: 'PRD-003', cantidad: 10, costoUnitarioNIO: 22 }],
+    });
+    expect(blockedEdit.ok).toBe(false);
+    expect(blockedEdit.error).toContain('pagos registrados');
+
+    // Registrar nueva compra al contado para editarla y luego anularla
+    const newBuy = registerPurchase(state, {
+      fecha: new Date().toISOString(),
+      proveedor: 'Proveedor Prueba',
+      metodoPago: 'Efectivo',
+      cuentaId: 'CTA-001',
+      moneda: 'NIO',
+      lineas: [{ productoId: 'PRD-001', cantidad: 50, costoUnitarioNIO: 14 }],
+    });
+    expect(newBuy.ok).toBe(true);
+    state = newBuy.state;
+    const buyId = state.purchases[0].id;
+    const saldoDespuesCompra = state.accounts.find((a) => a.id === 'CTA-001')!.saldoActual;
+
+    // Editar compra de 50 u. (700) a 30 u. (420) -> devuelve 280 a caja y stock baja en 20
+    const editRes = updatePurchase(state, buyId, {
+      proveedor: 'Proveedor Editado',
+      metodoPago: 'Efectivo',
+      cuentaId: 'CTA-001',
+      moneda: 'NIO',
+      lineas: [{ productoId: 'PRD-001', cantidad: 30, costoUnitarioNIO: 14 }],
+    });
+    expect(editRes.ok).toBe(true);
+    state = editRes.state;
+    expect(state.purchases.find((p) => p.id === buyId)?.totalNIO).toBe(420);
+    expect(state.accounts.find((a) => a.id === 'CTA-001')?.saldoActual).toBe(
+      saldoDespuesCompra + 280
+    );
+    expect(state.products.find((p) => p.id === 'PRD-001')?.stockActual).toBe(150);
+
+    // Anular compra recién editada -> devuelve 420 a caja y stock vuelve a 120
+    const cancelRes = cancelPurchase(state, buyId);
+    expect(cancelRes.ok).toBe(true);
+    expect(cancelRes.state.products.find((p) => p.id === 'PRD-001')?.stockActual).toBe(120);
+
+    // Anular compra CMP-1001 si ya se vendió parte del stock -> debe bloquear
+    const blockedCancel = cancelPurchase(cancelRes.state, 'CMP-1001');
+    expect(blockedCancel.ok).toBe(false);
+    expect(blockedCancel.error).toContain('vendido');
   });
 });
 
