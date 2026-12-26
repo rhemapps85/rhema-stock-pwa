@@ -115,6 +115,7 @@ export interface Purchase {
   cuentaId?: string; // required if contado
   moneda: CurrencyCode;
   tasaCambio: number;
+  gastosAdicionalesNIO?: number;
   totalNIO: number;
   totalUSD: number;
   estadoPago: 'Pagada' | 'Pendiente' | 'Parcial';

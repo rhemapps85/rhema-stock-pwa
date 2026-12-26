@@ -240,5 +240,25 @@ describe('Rhema Stock - Cálculos financieros y validaciones', () => {
     expect(delRes.ok).toBe(true);
     expect((delRes.state.contacts || []).some((c) => c.id === created!.id)).toBe(false);
   });
+
+  it('prorratea gastos de envío y otros en el costo unitario y CPP de la compra', () => {
+    const state = createPaletasDemoState();
+    // PRD-007 tiene stockActual=0. Compramos 10 u. a C$ 100 (subtotal 1000) + C$ 200 de envío -> total 1200 -> costo unitario real = 120
+    const res = registerPurchase(state, {
+      fecha: new Date().toISOString(),
+      proveedor: 'Distribuidora Frutal S.A.',
+      metodoPago: 'Efectivo',
+      cuentaId: 'CTA-001',
+      moneda: 'NIO',
+      gastosAdicionalesNIO: 200,
+      lineas: [{ productoId: 'PRD-007', cantidad: 10, costoUnitarioNIO: 100 }],
+    });
+    expect(res.ok).toBe(true);
+    expect(res.state.purchases[0].totalNIO).toBe(1200);
+    expect(res.state.purchases[0].gastosAdicionalesNIO).toBe(200);
+    const updated = res.state.products.find((p) => p.id === 'PRD-007');
+    expect(updated?.stockActual).toBe(10);
+    expect(updated?.costoUnitarioNIO).toBe(120);
+  });
 });
 

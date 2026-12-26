@@ -22,6 +22,7 @@ export const PurchasesModule: React.FC<Props> = ({ state, applyAction }) => {
   const [metodoPago, setMetodoPago] = useState<PaymentMethod>('Efectivo');
   const [cuentaId, setCuentaId] = useState(state.accounts[0]?.id || '');
   const [moneda, setMoneda] = useState<CurrencyCode>(state.config.monedaBaseReportes);
+  const [gastosAdicionalesNIO, setGastosAdicionalesNIO] = useState(0);
   const [fechaVencimiento, setFechaVencimiento] = useState(() => {
     const d = new Date();
     d.setDate(d.getDate() + 15);
@@ -54,7 +55,10 @@ export const PurchasesModule: React.FC<Props> = ({ state, applyAction }) => {
     setUnitCost(0);
   };
 
-  const totalNIO = round2(lines.reduce((acc, l) => acc + l.cantidad * l.costoUnitarioNIO, 0));
+  const subtotalProductosNIO = round2(
+    lines.reduce((acc, l) => acc + l.cantidad * l.costoUnitarioNIO, 0)
+  );
+  const totalNIO = round2(subtotalProductosNIO + Math.max(0, gastosAdicionalesNIO || 0));
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -67,6 +71,7 @@ export const PurchasesModule: React.FC<Props> = ({ state, applyAction }) => {
           cuentaId: metodoPago === 'Crédito' ? undefined : cuentaId,
           moneda,
           fechaVencimiento: metodoPago === 'Crédito' ? fechaVencimiento : undefined,
+          gastosAdicionalesNIO,
           lineas: lines.map((l) => ({
             productoId: l.productoId,
             cantidad: l.cantidad,
@@ -78,6 +83,7 @@ export const PurchasesModule: React.FC<Props> = ({ state, applyAction }) => {
     if (ok) {
       setModalOpen(false);
       setProveedor('');
+      setGastosAdicionalesNIO(0);
       setLines([]);
     }
   };
@@ -337,11 +343,40 @@ export const PurchasesModule: React.FC<Props> = ({ state, applyAction }) => {
             )}
           </div>
 
-          <div className="flex items-center justify-between border-t border-slate-200 pt-3">
-            <span className="text-sm font-bold text-slate-900">
-              Total Compra: {formatMoney(totalNIO, cur, rate)}
-            </span>
-            <div className="flex gap-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 items-end border-t border-slate-200 pt-3">
+            <div>
+              <label className="block font-medium text-slate-700 mb-1">
+                Gastos de envío / flete / otros (C$)
+              </label>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                value={gastosAdicionalesNIO}
+                onChange={(e) => setGastosAdicionalesNIO(Number(e.target.value))}
+                placeholder="0.00 (se prorratea en el costo)"
+                className="w-full rounded-lg border border-slate-200 px-3 py-2"
+              />
+              <p className="mt-1 text-[10px] text-slate-400">
+                Se reparte proporcionalmente entre los productos para calcular su costo real (CPP).
+              </p>
+            </div>
+            <div className="text-right space-y-1">
+              <p className="text-[11px] text-slate-500">
+                Subtotal productos: {formatMoney(subtotalProductosNIO, cur, rate)}
+              </p>
+              {gastosAdicionalesNIO > 0 && (
+                <p className="text-[11px] text-amber-700">
+                  + Envío / otros: {formatMoney(gastosAdicionalesNIO, cur, rate)}
+                </p>
+              )}
+              <p className="text-sm font-bold text-slate-900">
+                Total Compra: {formatMoney(totalNIO, cur, rate)}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex justify-end gap-2 pt-1">
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
@@ -356,7 +391,6 @@ export const PurchasesModule: React.FC<Props> = ({ state, applyAction }) => {
               >
                 Guardar Compra
               </button>
-            </div>
           </div>
         </form>
       </Modal>

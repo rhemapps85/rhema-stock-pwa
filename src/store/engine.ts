@@ -336,6 +336,7 @@ export function registerPurchase(
     cuentaId?: string;
     moneda: CurrencyCode;
     fechaVencimiento?: string;
+    gastosAdicionalesNIO?: number;
     notas?: string;
     adminOverride?: boolean;
     lineas: Array<{ productoId: string; cantidad: number; costoUnitarioNIO: number }>;
@@ -354,22 +355,36 @@ export function registerPurchase(
     return { ok: false, error: 'Selecciona la cuenta/fondo de origen para compra de contado.', state };
   }
 
+  for (const l of input.lineas) {
+    if (l.cantidad <= 0 || l.costoUnitarioNIO < 0) {
+      return { ok: false, error: 'Cantidades y costos deben ser válidos.', state };
+    }
+  }
+
   const rate = state.config.tasaCambio;
-  let totalNIO = 0;
+  const gastosAdicionales = Math.max(0, round2(input.gastosAdicionalesNIO || 0));
+  const subtotalProductosNIO = round2(
+    input.lineas.reduce((acc, l) => acc + round2(l.cantidad * l.costoUnitarioNIO), 0)
+  );
+  const totalNIO = round2(subtotalProductosNIO + gastosAdicionales);
+
   const purchaseLines = [];
   const newMovements: InventoryMovement[] = [];
   let updatedProducts = [...state.products];
 
   for (const l of input.lineas) {
-    if (l.cantidad <= 0 || l.costoUnitarioNIO < 0) {
-      return { ok: false, error: 'Cantidades y costos deben ser válidos.', state };
-    }
     const prodIdx = updatedProducts.findIndex((p) => p.id === l.productoId);
     if (prodIdx === -1) return { ok: false, error: 'Producto inválido en la compra.', state };
 
     const prod = updatedProducts[prodIdx];
-    const subtotalNIO = round2(l.cantidad * l.costoUnitarioNIO);
-    totalNIO = round2(totalNIO + subtotalNIO);
+    const lineRawSubtotal = round2(l.cantidad * l.costoUnitarioNIO);
+    const share =
+      subtotalProductosNIO > 0
+        ? lineRawSubtotal / subtotalProductosNIO
+        : 1 / input.lineas.length;
+    const lineExtraNIO = round2(gastosAdicionales * share);
+    const lineTotalWithExtra = round2(lineRawSubtotal + lineExtraNIO);
+    const effectiveUnitCostNIO = round2(lineTotalWithExtra / l.cantidad);
 
     purchaseLines.push({
       id: generateId('CL'),
@@ -377,18 +392,17 @@ export function registerPurchase(
       productoNombre: prod.nombre,
       categoriaId: prod.categoriaId,
       cantidad: l.cantidad,
-      costoUnitarioNIO: round2(l.costoUnitarioNIO),
-      subtotalNIO,
+      costoUnitarioNIO: effectiveUnitCostNIO,
+      subtotalNIO: lineTotalWithExtra,
     });
 
     const newStock = prod.stockActual + l.cantidad;
     const weightedAvgCost =
       prod.stockActual > 0 && newStock > 0
         ? round2(
-            (prod.stockActual * prod.costoUnitarioNIO + l.cantidad * l.costoUnitarioNIO) /
-              newStock
+            (prod.stockActual * prod.costoUnitarioNIO + lineTotalWithExtra) / newStock
           )
-        : round2(l.costoUnitarioNIO);
+        : effectiveUnitCostNIO;
 
     updatedProducts[prodIdx] = {
       ...prod,
@@ -406,11 +420,14 @@ export function registerPurchase(
       cantidad: l.cantidad,
       stockAnterior: prod.stockActual,
       stockNuevo: newStock,
-      costoUnitarioNIO: round2(l.costoUnitarioNIO),
+      costoUnitarioNIO: effectiveUnitCostNIO,
       referenciaTipo: 'Compra',
       referenciaId: '',
       usuario: state.config.usuarioActual,
-      notas: `Compra a ${input.proveedor.trim()}`,
+      notas:
+        gastosAdicionales > 0
+          ? `Compra a ${input.proveedor.trim()} (incl. envío/otros prorrateado)`
+          : `Compra a ${input.proveedor.trim()}`,
     });
   }
 
@@ -429,6 +446,7 @@ export function registerPurchase(
     cuentaId: input.cuentaId,
     moneda: input.moneda,
     tasaCambio: rate,
+    gastosAdicionalesNIO: gastosAdicionales > 0 ? gastosAdicionales : undefined,
     totalNIO: dual.montoNIO,
     totalUSD: dual.montoUSD,
     estadoPago: input.metodoPago === 'Crédito' ? 'Pendiente' : 'Pagada',
