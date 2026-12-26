@@ -256,8 +256,11 @@ export function useAppStore() {
     [firebaseUser, showToast]
   );
 
+  const lastSyncErrorAtRef = useRef<number>(0);
+
   const syncNow = useCallback(async () => {
-    if (!firebaseUser && !state.config.appsScriptUrl) {
+    const current = stateRef.current;
+    if (!firebaseUser && !current.config.appsScriptUrl) {
       showToast('info', 'Inicia sesión con Google para tiempo real o configura Google Sheets.');
       return;
     }
@@ -268,35 +271,43 @@ export function useAppStore() {
 
     if (firebaseUser) {
       try {
-        await pushStateToFirestore(firebaseUser.uid, state);
+        await pushStateToFirestore(firebaseUser.uid, current);
       } catch (err) {
         ok = false;
+        lastSyncErrorAtRef.current = Date.now();
         message = err instanceof Error ? err.message : 'Error sincronizando con Firestore.';
       }
-    }
-
-    if (ok && state.config.appsScriptUrl) {
-      const sheetsRes = await syncWithGoogleSheets(state.config.appsScriptUrl, state);
+    } else if (current.config.appsScriptUrl) {
+      const sheetsRes = await syncWithGoogleSheets(current.config.appsScriptUrl, current);
       if (!sheetsRes.ok) {
         ok = false;
-        message = sheetsRes.message;
-      } else if (!firebaseUser) {
-        message = sheetsRes.message;
+        lastSyncErrorAtRef.current = Date.now();
       }
+      message = sheetsRes.message;
     }
 
     setSyncing(false);
     if (ok) {
-      setState((prev) => ({
-        ...prev,
-        config: { ...prev.config, ultimaSincronizacion: timestamp },
-        syncQueue: [],
-      }));
+      lastSyncErrorAtRef.current = 0;
+      setState((prev) => {
+        const next: AppState = {
+          ...prev,
+          config: { ...prev.config, ultimaSincronizacion: timestamp },
+          syncQueue: [],
+        };
+        stateRef.current = next;
+        return next;
+      });
       showToast('success', message);
+
+      // Optional non-blocking backup to Google Sheets when Firestore is primary
+      if (firebaseUser && current.config.appsScriptUrl) {
+        void syncWithGoogleSheets(current.config.appsScriptUrl, current);
+      }
     } else {
       showToast('error', message);
     }
-  }, [firebaseUser, state, showToast]);
+  }, [firebaseUser, showToast]);
 
   const pullingRef = useRef(false);
   const pullFromSheets = useCallback(
@@ -386,13 +397,14 @@ export function useAppStore() {
     };
   }, [firebaseUser, isOnline, state.config.appsScriptUrl, state.syncQueue.length, syncing, pullFromSheets]);
 
-  // Auto-flush pending queue immediately to Firestore (and/or Sheets)
+  // Auto-flush pending queue immediately to Firestore (and/or Sheets) with error cooldown
   useEffect(() => {
     if (
       isOnline &&
       state.syncQueue.length > 0 &&
       (firebaseUser || state.config.appsScriptUrl) &&
-      !syncing
+      !syncing &&
+      Date.now() - lastSyncErrorAtRef.current > 5000
     ) {
       void syncNow();
     }
