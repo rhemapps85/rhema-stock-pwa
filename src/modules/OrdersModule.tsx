@@ -1,0 +1,376 @@
+import React, { useState } from 'react';
+import { ArrowRightCircle, Plus, Trash2 } from 'lucide-react';
+import { Modal } from '../components/ui/Modal';
+import { createOrder, registerSale, updateOrderStatus } from '../store/engine';
+import type { ActionResult } from '../store/engine';
+import type { AppState, Order, OrderStatus, PaymentMethod } from '../types/domain';
+import { formatDateNI, formatMoney } from '../utils/formatters';
+
+interface Props {
+  state: AppState;
+  applyAction: (fn: (prev: AppState) => ActionResult, msg?: string) => boolean;
+}
+
+const ORDER_STATUSES: OrderStatus[] = [
+  'Borrador',
+  'Confirmado',
+  'En preparación',
+  'Listo/Entregado',
+  'Cancelado',
+];
+
+export const OrdersModule: React.FC<Props> = ({ state, applyAction }) => {
+  const [modalOpen, setModalOpen] = useState(false);
+  const [convertOrder, setConvertOrder] = useState<Order | null>(null);
+  const [metodoPago, setMetodoPago] = useState<PaymentMethod>('Efectivo');
+  const [cuentaId, setCuentaId] = useState(state.accounts[0]?.id || '');
+
+  const [cliente, setCliente] = useState('');
+  const [telefono, setTelefono] = useState('');
+  const [fechaEntrega, setFechaEntrega] = useState('');
+  const [reservarStock, setReservarStock] = useState(true);
+  const [selectedProdId, setSelectedProdId] = useState('');
+  const [qty, setQty] = useState(1);
+  const [lines, setLines] = useState<
+    Array<{ productoId: string; nombre: string; cantidad: number; precioUnitarioNIO: number }>
+  >([]);
+
+  const { monedaBaseReportes: cur, tasaCambio: rate } = state.config;
+
+  const addLine = () => {
+    const prod = state.products.find((p) => p.id === selectedProdId);
+    if (!prod || qty <= 0) return;
+    setLines((prev) => [
+      ...prev,
+      {
+        productoId: prod.id,
+        nombre: prod.nombre,
+        cantidad: qty,
+        precioUnitarioNIO: prod.precioVentaNIO,
+      },
+    ]);
+    setSelectedProdId('');
+    setQty(1);
+  };
+
+  const handleCreateOrder = (e: React.FormEvent) => {
+    e.preventDefault();
+    const ok = applyAction(
+      (prev) =>
+        createOrder(prev, {
+          fecha: new Date().toISOString(),
+          fechaEntrega: fechaEntrega || undefined,
+          cliente,
+          telefono,
+          reservarStock,
+          descuentoNIO: 0,
+          lineas: lines.map((l) => ({
+            productoId: l.productoId,
+            cantidad: l.cantidad,
+            precioUnitarioNIO: l.precioUnitarioNIO,
+          })),
+        }),
+      'Pedido registrado correctamente.'
+    );
+    if (ok) {
+      setModalOpen(false);
+      setCliente('');
+      setTelefono('');
+      setLines([]);
+    }
+  };
+
+  const handleConvertToSale = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!convertOrder) return;
+    const ok = applyAction(
+      (prev) =>
+        registerSale(prev, {
+          fecha: new Date().toISOString(),
+          cliente: convertOrder.cliente,
+          metodoPago,
+          cuentaId: metodoPago === 'Crédito' ? undefined : cuentaId,
+          moneda: prev.config.monedaBaseReportes,
+          descuentoNIO: convertOrder.descuentoNIO,
+          pedidoOrigenId: convertOrder.id,
+          lineas: convertOrder.lineas.map((l) => ({
+            productoId: l.productoId,
+            cantidad: l.cantidad,
+            precioUnitarioNIO: l.precioUnitarioNIO,
+          })),
+        }),
+      `Pedido ${convertOrder.numero} convertido a Venta.`
+    );
+    if (ok) setConvertOrder(null);
+  };
+
+  return (
+    <div className="space-y-5">
+      <div className="flex items-center justify-between">
+        <div>
+          <h2 className="text-base font-semibold text-slate-900">Pedidos / Preventas / Encargos</h2>
+          <p className="text-xs text-slate-500">
+            Reserva stock opcional y convierte a Venta/Factura con 1 clic
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setModalOpen(true)}
+          className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E3A8A] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#0F172A]"
+        >
+          <Plus className="h-4 w-4" /> Nuevo Pedido
+        </button>
+      </div>
+
+      <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead>
+              <tr className="border-b border-slate-200 bg-slate-50/70 text-[11px] uppercase tracking-wider text-slate-500">
+                <th className="py-3 px-4">No.</th>
+                <th className="py-3 px-4">Cliente</th>
+                <th className="py-3 px-4">Entrega</th>
+                <th className="py-3 px-4">Reserva</th>
+                <th className="py-3 px-4">Estado</th>
+                <th className="py-3 px-4 text-right">Total</th>
+                <th className="py-3 px-4 text-right">Acciones</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {state.orders.map((o) => (
+                <tr key={o.id} className="hover:bg-slate-50/70">
+                  <td className="py-2.5 px-4 font-mono font-semibold text-slate-800">{o.numero}</td>
+                  <td className="py-2.5 px-4">
+                    <p className="font-medium text-slate-900">{o.cliente}</p>
+                    {o.telefono && <p className="text-[11px] text-slate-400">{o.telefono}</p>}
+                  </td>
+                  <td className="py-2.5 px-4 text-slate-600">
+                    {o.fechaEntrega ? formatDateNI(o.fechaEntrega) : '—'}
+                  </td>
+                  <td className="py-2.5 px-4">
+                    <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-700">
+                      {o.reservarStock ? 'Stock reservado' : 'Sin reserva'}
+                    </span>
+                  </td>
+                  <td className="py-2.5 px-4">
+                    <select
+                      disabled={Boolean(o.ventaIdGenerada)}
+                      value={o.estado}
+                      onChange={(e) =>
+                        applyAction(
+                          (prev) => updateOrderStatus(prev, o.id, e.target.value as OrderStatus),
+                          'Estado actualizado.'
+                        )
+                      }
+                      className="rounded-md border border-slate-200 px-2 py-1 text-[11px] disabled:bg-slate-100"
+                    >
+                      {ORDER_STATUSES.map((st) => (
+                        <option key={st} value={st}>
+                          {st}
+                        </option>
+                      ))}
+                    </select>
+                  </td>
+                  <td className="py-2.5 px-4 text-right font-semibold text-slate-900">
+                    {formatMoney(o.totalNIO, cur, rate)}
+                  </td>
+                  <td className="py-2.5 px-4 text-right">
+                    {o.ventaIdGenerada ? (
+                      <span className="text-[11px] font-semibold text-emerald-700">
+                        Facturado ({o.ventaIdGenerada})
+                      </span>
+                    ) : o.estado !== 'Cancelado' ? (
+                      <button
+                        type="button"
+                        onClick={() => setConvertOrder(o)}
+                        className="inline-flex items-center gap-1 rounded-md bg-[#1E3A8A] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#0F172A]"
+                      >
+                        <ArrowRightCircle className="h-3.5 w-3.5" /> Convertir a Venta
+                      </button>
+                    ) : (
+                      <span className="text-[11px] text-slate-400">Cancelado</span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* New Order Modal */}
+      <Modal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        title="Nuevo Pedido / Preventa"
+      >
+        <form onSubmit={handleCreateOrder} className="space-y-4 text-xs">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="sm:col-span-2">
+              <label className="block font-medium text-slate-700 mb-1">Cliente *</label>
+              <input
+                required
+                value={cliente}
+                onChange={(e) => setCliente(e.target.value)}
+                className="w-full rounded-lg border border-slate-200 px-3 py-2"
+              />
+            </div>
+            <div>
+              <label className="block font-medium text-slate-700 mb-1">Teléfono</label>
+              <input
+                value={telefono}
+                onChange={(e) => setTelefono(e.target.value)}
+                className="w-full rounded-lg border border-slate-200 px-3 py-2"
+              />
+            </div>
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="block font-medium text-slate-700 mb-1">Fecha de entrega</label>
+              <input
+                type="date"
+                value={fechaEntrega}
+                onChange={(e) => setFechaEntrega(e.target.value)}
+                className="w-full rounded-lg border border-slate-200 px-3 py-2"
+              />
+            </div>
+            <label className="flex items-center gap-2 pt-5 text-slate-700">
+              <input
+                type="checkbox"
+                checked={reservarStock}
+                onChange={(e) => setReservarStock(e.target.checked)}
+              />
+              Reservar stock inmediatamente
+            </label>
+          </div>
+
+          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2">
+            <div className="flex gap-2">
+              <select
+                value={selectedProdId}
+                onChange={(e) => setSelectedProdId(e.target.value)}
+                className="flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"
+              >
+                <option value="">Seleccionar producto...</option>
+                {state.products
+                  .filter((p) => p.activo)
+                  .map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.nombre} ({formatMoney(p.precioVentaNIO, cur, rate)})
+                    </option>
+                  ))}
+              </select>
+              <input
+                type="number"
+                min="1"
+                value={qty}
+                onChange={(e) => setQty(Number(e.target.value))}
+                className="w-20 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"
+              />
+              <button
+                type="button"
+                onClick={addLine}
+                className="rounded-lg bg-[#0F172A] px-3 py-1.5 font-semibold text-white"
+              >
+                +
+              </button>
+            </div>
+            {lines.map((l, idx) => (
+              <div
+                key={`${l.productoId}-${idx}`}
+                className="flex items-center justify-between rounded bg-white px-3 py-1.5 border border-slate-200"
+              >
+                <span>
+                  {l.cantidad}x {l.nombre}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setLines((prev) => prev.filter((_, i) => i !== idx))}
+                  className="text-rose-500"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setModalOpen(false)}
+              className="rounded-lg border border-slate-200 px-4 py-2"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              disabled={lines.length === 0}
+              className="rounded-lg bg-[#1E3A8A] px-4 py-2 font-semibold text-white disabled:opacity-40"
+            >
+              Crear Pedido
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Convert Order to Sale Modal */}
+      <Modal
+        open={Boolean(convertOrder)}
+        onClose={() => setConvertOrder(null)}
+        title={`Convertir Pedido ${convertOrder?.numero || ''} a Venta`}
+        subtitle={`Cliente: ${convertOrder?.cliente || ''} · Total: ${
+          convertOrder ? formatMoney(convertOrder.totalNIO, cur, rate) : ''
+        }`}
+        maxWidth="max-w-md"
+      >
+        <form onSubmit={handleConvertToSale} className="space-y-4 text-xs">
+          <div>
+            <label className="block font-medium text-slate-700 mb-1">Método de Pago</label>
+            <select
+              value={metodoPago}
+              onChange={(e) => setMetodoPago(e.target.value as PaymentMethod)}
+              className="w-full rounded-lg border border-slate-200 px-3 py-2"
+            >
+              <option value="Efectivo">Efectivo</option>
+              <option value="Transferencia">Transferencia</option>
+              <option value="Crédito">Crédito (CxC)</option>
+            </select>
+          </div>
+          {metodoPago !== 'Crédito' && (
+            <div>
+              <label className="block font-medium text-slate-700 mb-1">Cuenta Destino</label>
+              <select
+                value={cuentaId}
+                onChange={(e) => setCuentaId(e.target.value)}
+                className="w-full rounded-lg border border-slate-200 px-3 py-2"
+              >
+                {state.accounts
+                  .filter((a) => a.activo)
+                  .map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.nombre} ({a.moneda})
+                    </option>
+                  ))}
+              </select>
+            </div>
+          )}
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setConvertOrder(null)}
+              className="rounded-lg border border-slate-200 px-4 py-2"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              className="rounded-lg bg-[#1E3A8A] px-4 py-2 font-semibold text-white"
+            >
+              Facturar Ahora
+            </button>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+};

@@ -1,0 +1,327 @@
+export type CurrencyCode = 'NIO' | 'USD';
+
+export type UserRole = 'Administrador' | 'Operador' | 'Solo lectura';
+
+export type StockStatus = 'Normal' | 'Bajo' | 'Agotado';
+
+export type OrderStatus =
+  | 'Borrador'
+  | 'Confirmado'
+  | 'En preparación'
+  | 'Listo/Entregado'
+  | 'Cancelado';
+
+export type PaymentMethod = 'Efectivo' | 'Transferencia' | 'Crédito';
+
+export type MovementType =
+  | 'ENTRADA_COMPRA'
+  | 'SALIDA_VENTA'
+  | 'AJUSTE_POSITIVO'
+  | 'AJUSTE_NEGATIVO'
+  | 'DEVOLUCION_VENTA'
+  | 'DEVOLUCION_COMPRA'
+  | 'RESERVA_PEDIDO'
+  | 'LIBERACION_RESERVA';
+
+export type CashFlowType = 'INGRESO' | 'EGRESO' | 'TRANSFERENCIA';
+
+export type CashFlowNature =
+  | 'INGRESO_OPERATIVO' // Ventas contado, abonos CxC
+  | 'INGRESO_EXTRAORDINARIO' // Aportes capital, intereses, sobrantes, otros
+  | 'COSTO_COMPRAS' // Compras contado, pagos CxP
+  | 'GASTO_OPERATIVO' // Energía, transporte, alquiler, suministros, salarios, impuestos
+  | 'TRANSFERENCIA_INTERNA'; // Movimiento entre cuentas/fondos (no afecta utilidad)
+
+export interface DualCurrencyAmount {
+  monedaOriginal: CurrencyCode;
+  montoOriginal: number;
+  tasaCambio: number;
+  montoNIO: number;
+  montoUSD: number;
+}
+
+export interface Category {
+  id: string; // ID_Categoria e.g. CAT-001
+  nombre: string;
+  prefijoSku: string; // e.g. PALA, PALC, TOPP
+  descripcion: string;
+  categoriaPadreId?: string | null;
+  color: string; // hex color for subtle badge/accent
+  stockMinimoDefault: number;
+  permitirVentaSinStock: boolean;
+  estado: 'Activa' | 'Inactiva';
+  creadoEn: string;
+}
+
+export interface Product {
+  id: string;
+  sku: string;
+  nombre: string;
+  categoriaId: string;
+  subcategoriaId?: string | null;
+  unidad: string; // Unidad, Caja, Bolsa, Litro, Kg
+  costoUnitarioNIO: number;
+  precioVentaNIO: number;
+  stockActual: number;
+  stockReservado: number;
+  stockMinimo: number;
+  activo: boolean;
+  creadoEn: string;
+}
+
+export interface InventoryMovement {
+  id: string;
+  fecha: string; // ISO string
+  productoId: string;
+  productoNombre: string;
+  categoriaId: string;
+  tipo: MovementType;
+  cantidad: number; // positive or negative delta
+  stockAnterior: number;
+  stockNuevo: number;
+  costoUnitarioNIO: number;
+  referenciaTipo: 'Compra' | 'Venta' | 'Pedido' | 'Ajuste' | 'Devolucion';
+  referenciaId: string;
+  usuario: string;
+  notas?: string;
+}
+
+export interface AccountFund {
+  id: string;
+  nombre: string; // Caja Principal C$, Banco Lafise $, Billetera Móvil
+  tipo: 'Caja' | 'Banco' | 'Digital';
+  moneda: CurrencyCode;
+  saldoActual: number; // in account's native currency
+  activo: boolean;
+}
+
+export interface PurchaseLine {
+  id: string;
+  productoId: string;
+  productoNombre: string;
+  categoriaId: string;
+  cantidad: number;
+  costoUnitarioNIO: number;
+  subtotalNIO: number;
+}
+
+export interface Purchase {
+  id: string;
+  numero: string; // CMP-0001
+  fecha: string;
+  proveedor: string;
+  metodoPago: PaymentMethod;
+  cuentaId?: string; // required if contado
+  moneda: CurrencyCode;
+  tasaCambio: number;
+  totalNIO: number;
+  totalUSD: number;
+  estadoPago: 'Pagada' | 'Pendiente' | 'Parcial';
+  lineas: PurchaseLine[];
+  notas?: string;
+  usuario: string;
+}
+
+export interface OrderLine {
+  id: string;
+  productoId: string;
+  productoNombre: string;
+  categoriaId: string;
+  cantidad: number;
+  precioUnitarioNIO: number;
+  subtotalNIO: number;
+}
+
+export interface Order {
+  id: string;
+  numero: string; // PED-0001
+  fecha: string;
+  fechaEntrega?: string;
+  cliente: string;
+  telefono?: string;
+  estado: OrderStatus;
+  reservarStock: boolean;
+  descuentoNIO: number;
+  totalNIO: number;
+  totalUSD: number;
+  tasaCambio: number;
+  lineas: OrderLine[];
+  ventaIdGenerada?: string;
+  notas?: string;
+  usuario: string;
+}
+
+export interface SaleLine {
+  id: string;
+  productoId: string;
+  productoNombre: string;
+  categoriaId: string;
+  cantidad: number;
+  costoUnitarioNIO: number;
+  precioUnitarioNIO: number;
+  subtotalNIO: number;
+}
+
+export interface Sale {
+  id: string;
+  numero: string; // VTA-0001
+  fecha: string;
+  cliente: string;
+  metodoPago: PaymentMethod;
+  cuentaId?: string; // required if Efectivo or Transferencia
+  moneda: CurrencyCode;
+  tasaCambio: number;
+  subtotalNIO: number;
+  descuentoNIO: number;
+  totalNIO: number;
+  totalUSD: number;
+  costoTotalNIO: number;
+  estadoPago: 'Pagada' | 'Pendiente' | 'Parcial';
+  pedidoOrigenId?: string;
+  lineas: SaleLine[];
+  notas?: string;
+  usuario: string;
+}
+
+export interface Receivable {
+  id: string; // CXC-0001
+  ventaId: string;
+  ventaNumero: string;
+  cliente: string;
+  fechaEmision: string;
+  fechaVencimiento: string;
+  montoOriginalNIO: number;
+  saldoPendienteNIO: number;
+  tasaCambio: number;
+  estado: 'Pendiente' | 'Parcial' | 'Pagada' | 'Vencida';
+}
+
+export interface ReceivablePayment {
+  id: string;
+  cxcId: string;
+  fecha: string;
+  cuentaId: string;
+  moneda: CurrencyCode;
+  montoOriginal: number;
+  tasaCambio: number;
+  montoNIO: number;
+  montoUSD: number;
+  referencia?: string;
+  usuario: string;
+}
+
+export interface Payable {
+  id: string; // CXP-0001
+  compraId: string;
+  compraNumero: string;
+  proveedor: string;
+  fechaEmision: string;
+  fechaVencimiento: string;
+  montoOriginalNIO: number;
+  saldoPendienteNIO: number;
+  tasaCambio: number;
+  estado: 'Pendiente' | 'Parcial' | 'Pagada' | 'Vencida';
+}
+
+export interface PayablePayment {
+  id: string;
+  cxpId: string;
+  fecha: string;
+  cuentaId: string;
+  moneda: CurrencyCode;
+  montoOriginal: number;
+  tasaCambio: number;
+  montoNIO: number;
+  montoUSD: number;
+  referencia?: string;
+  usuario: string;
+}
+
+export interface CashFlowEntry {
+  id: string;
+  fecha: string;
+  tipo: CashFlowType;
+  naturaleza: CashFlowNature;
+  rubro: string; // e.g. 'Energía/Congeladores', 'Transporte/Ruta', 'Ventas Contado', etc.
+  descripcion: string;
+  cuentaOrigenId?: string;
+  cuentaDestinoId?: string;
+  monedaOriginal: CurrencyCode;
+  montoOriginal: number;
+  tasaCambio: number;
+  montoNIO: number;
+  montoUSD: number;
+  diferencialCambiarioNIO?: number;
+  comprobante?: string;
+  recurrencia?: 'Ninguna' | 'Semanal' | 'Quincenal' | 'Mensual';
+  referenciaTipo?: 'Venta' | 'Compra' | 'Pago_CxC' | 'Pago_CxP' | 'Manual' | 'Transferencia';
+  referenciaId?: string;
+  usuario: string;
+}
+
+export interface MonthlyClose {
+  id: string;
+  periodo: string; // YYYY-MM
+  cerradoEn: string;
+  cerradoPor: string;
+  ingresosOperativosNIO: number;
+  ingresosExtraordinariosNIO: number;
+  costoComprasNIO: number;
+  gastosOperativosNIO: number;
+  utilidadNetaNIO: number;
+  bloqueado: boolean;
+  notas?: string;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  fecha: string;
+  usuario: string;
+  rol: UserRole;
+  modulo: string;
+  accion: string;
+  entidadId: string;
+  detalle: string;
+}
+
+export interface BusinessConfig {
+  nombreNegocio: string;
+  presetActivo: string;
+  tasaCambio: number; // 1 USD = X NIO (e.g., 36.6243)
+  monedaBaseReportes: CurrencyCode;
+  usuarioActual: string;
+  rolActual: UserRole;
+  appsScriptUrl: string;
+  modoDemo: boolean;
+  rubrosGasto: string[];
+  rubrosIngreso: string[];
+  ultimaSincronizacion?: string;
+}
+
+export interface SyncQueueItem {
+  id: string;
+  timestamp: string;
+  action: 'UPSERT_ALL' | 'APPEND_EVENT';
+  entity: string;
+  payload: unknown;
+  retries: number;
+}
+
+export interface AppState {
+  config: BusinessConfig;
+  categories: Category[];
+  products: Product[];
+  movements: InventoryMovement[];
+  accounts: AccountFund[];
+  purchases: Purchase[];
+  orders: Order[];
+  sales: Sale[];
+  receivables: Receivable[];
+  receivablePayments: ReceivablePayment[];
+  payables: Payable[];
+  payablePayments: PayablePayment[];
+  cashFlow: CashFlowEntry[];
+  monthlyCloses: MonthlyClose[];
+  auditLog: AuditLogEntry[];
+  syncQueue: SyncQueueItem[];
+}

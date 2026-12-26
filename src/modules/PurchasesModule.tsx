@@ -1,0 +1,345 @@
+import React, { useMemo, useState } from 'react';
+import { Plus, ShoppingBag, Trash2 } from 'lucide-react';
+import { Modal } from '../components/ui/Modal';
+import { registerPurchase } from '../store/engine';
+import type { ActionResult } from '../store/engine';
+import type { AppState, CurrencyCode, PaymentMethod } from '../types/domain';
+import { formatDateTimeNI, formatMoney, round2 } from '../utils/formatters';
+
+interface Props {
+  state: AppState;
+  applyAction: (fn: (prev: AppState) => ActionResult, msg?: string) => boolean;
+}
+
+export const PurchasesModule: React.FC<Props> = ({ state, applyAction }) => {
+  const [modalOpen, setModalOpen] = useState(false);
+  const [catFilter, setCatFilter] = useState('ALL');
+  const [selectedProdId, setSelectedProdId] = useState('');
+  const [qty, setQty] = useState(10);
+  const [unitCost, setUnitCost] = useState(0);
+
+  const [proveedor, setProveedor] = useState('');
+  const [metodoPago, setMetodoPago] = useState<PaymentMethod>('Efectivo');
+  const [cuentaId, setCuentaId] = useState(state.accounts[0]?.id || '');
+  const [moneda, setMoneda] = useState<CurrencyCode>(state.config.monedaBaseReportes);
+  const [fechaVencimiento, setFechaVencimiento] = useState(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 15);
+    return d.toISOString().slice(0, 10);
+  });
+  const [lines, setLines] = useState<
+    Array<{ productoId: string; nombre: string; cantidad: number; costoUnitarioNIO: number }>
+  >([]);
+
+  const { monedaBaseReportes: cur, tasaCambio: rate } = state.config;
+
+  const filteredProducts = useMemo(
+    () =>
+      state.products.filter(
+        (p) => p.activo && (catFilter === 'ALL' || p.categoriaId === catFilter)
+      ),
+    [state.products, catFilter]
+  );
+
+  const addLine = () => {
+    const prod = state.products.find((p) => p.id === selectedProdId);
+    if (!prod || qty <= 0) return;
+    const cost = unitCost > 0 ? unitCost : prod.costoUnitarioNIO;
+    setLines((prev) => [
+      ...prev,
+      { productoId: prod.id, nombre: prod.nombre, cantidad: qty, costoUnitarioNIO: cost },
+    ]);
+    setSelectedProdId('');
+    setQty(10);
+    setUnitCost(0);
+  };
+
+  const totalNIO = round2(lines.reduce((acc, l) => acc + l.cantidad * l.costoUnitarioNIO, 0));
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const ok = applyAction(
+      (prev) =>
+        registerPurchase(prev, {
+          fecha: new Date().toISOString(),
+          proveedor,
+          metodoPago,
+          cuentaId: metodoPago === 'Crédito' ? undefined : cuentaId,
+          moneda,
+          fechaVencimiento: metodoPago === 'Crédito' ? fechaVencimiento : undefined,
+          lineas: lines.map((l) => ({
+            productoId: l.productoId,
+            cantidad: l.cantidad,
+            costoUnitarioNIO: l.costoUnitarioNIO,
+          })),
+        }),
+      'Compra registrada e inventario actualizado.'
+    );
+    if (ok) {
+      setModalOpen(false);
+      setProveedor('');
+      setLines([]);
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      <div className="flex items-center justify-between">
+        <div>
+          <h2 className="text-base font-semibold text-slate-900">Compras a Proveedores</h2>
+          <p className="text-xs text-slate-500">
+            Actualiza stock, Kardex, flujo de caja (contado) o Cuentas por Pagar (crédito)
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setModalOpen(true)}
+          className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E3A8A] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#0F172A]"
+        >
+          <Plus className="h-4 w-4" /> Registrar Compra
+        </button>
+      </div>
+
+      <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead>
+              <tr className="border-b border-slate-200 bg-slate-50/70 text-[11px] uppercase tracking-wider text-slate-500">
+                <th className="py-3 px-4">No.</th>
+                <th className="py-3 px-4">Fecha</th>
+                <th className="py-3 px-4">Proveedor</th>
+                <th className="py-3 px-4">Método</th>
+                <th className="py-3 px-4">Estado Pago</th>
+                <th className="py-3 px-4 text-right">Total</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {state.purchases.map((p) => (
+                <tr key={p.id} className="hover:bg-slate-50/70">
+                  <td className="py-2.5 px-4 font-mono font-semibold text-slate-800">{p.numero}</td>
+                  <td className="py-2.5 px-4 text-slate-600">{formatDateTimeNI(p.fecha)}</td>
+                  <td className="py-2.5 px-4 font-medium text-slate-900">{p.proveedor}</td>
+                  <td className="py-2.5 px-4 text-slate-600">{p.metodoPago}</td>
+                  <td className="py-2.5 px-4">
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                        p.estadoPago === 'Pagada'
+                          ? 'bg-emerald-50 text-emerald-700'
+                          : p.estadoPago === 'Parcial'
+                            ? 'bg-amber-50 text-amber-700'
+                            : 'bg-rose-50 text-rose-700'
+                      }`}
+                    >
+                      {p.estadoPago}
+                    </span>
+                  </td>
+                  <td className="py-2.5 px-4 text-right font-semibold text-slate-900">
+                    {formatMoney(p.totalNIO, cur, rate)}
+                  </td>
+                </tr>
+              ))}
+              {state.purchases.length === 0 && (
+                <tr>
+                  <td colSpan={6} className="py-10 text-center text-xs text-slate-400">
+                    No hay compras registradas.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <Modal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        title="Nueva Compra a Proveedor"
+        subtitle="Filtra por categoría para agregar líneas rápidamente"
+        maxWidth="max-w-3xl"
+      >
+        <form onSubmit={handleSubmit} className="space-y-4 text-xs">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="sm:col-span-2">
+              <label className="block font-medium text-slate-700 mb-1">Proveedor *</label>
+              <input
+                required
+                value={proveedor}
+                onChange={(e) => setProveedor(e.target.value)}
+                placeholder="Ej. Distribuidora Central S.A."
+                className="w-full rounded-lg border border-slate-200 px-3 py-2"
+              />
+            </div>
+            <div>
+              <label className="block font-medium text-slate-700 mb-1">Método de Pago</label>
+              <select
+                value={metodoPago}
+                onChange={(e) => setMetodoPago(e.target.value as PaymentMethod)}
+                className="w-full rounded-lg border border-slate-200 px-3 py-2"
+              >
+                <option value="Efectivo">Efectivo</option>
+                <option value="Transferencia">Transferencia</option>
+                <option value="Crédito">Crédito (CxP)</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {metodoPago !== 'Crédito' ? (
+              <div>
+                <label className="block font-medium text-slate-700 mb-1">Cuenta Origen</label>
+                <select
+                  value={cuentaId}
+                  onChange={(e) => setCuentaId(e.target.value)}
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2"
+                >
+                  {state.accounts
+                    .filter((a) => a.activo)
+                    .map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.nombre} ({a.moneda})
+                      </option>
+                    ))}
+                </select>
+              </div>
+            ) : (
+              <div>
+                <label className="block font-medium text-slate-700 mb-1">Vencimiento CxP</label>
+                <input
+                  type="date"
+                  value={fechaVencimiento}
+                  onChange={(e) => setFechaVencimiento(e.target.value)}
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2"
+                />
+              </div>
+            )}
+            <div>
+              <label className="block font-medium text-slate-700 mb-1">Moneda Doc.</label>
+              <select
+                value={moneda}
+                onChange={(e) => setMoneda(e.target.value as CurrencyCode)}
+                className="w-full rounded-lg border border-slate-200 px-3 py-2"
+              >
+                <option value="NIO">Córdobas (C$)</option>
+                <option value="USD">Dólares ($)</option>
+              </select>
+            </div>
+          </div>
+
+          {/* Add Line Builder with Category Filter */}
+          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2.5">
+            <p className="font-semibold text-slate-700 flex items-center gap-1.5">
+              <ShoppingBag className="h-3.5 w-3.5 text-[#1E3A8A]" /> Agregar productos
+            </p>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
+              <select
+                value={catFilter}
+                onChange={(e) => {
+                  setCatFilter(e.target.value);
+                  setSelectedProdId('');
+                }}
+                className="sm:col-span-3 rounded-lg border border-slate-200 bg-white px-2 py-1.5"
+              >
+                <option value="ALL">Todas las cat.</option>
+                {state.categories.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.nombre}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={selectedProdId}
+                onChange={(e) => {
+                  setSelectedProdId(e.target.value);
+                  const pr = state.products.find((x) => x.id === e.target.value);
+                  if (pr) setUnitCost(pr.costoUnitarioNIO);
+                }}
+                className="sm:col-span-4 rounded-lg border border-slate-200 bg-white px-2 py-1.5"
+              >
+                <option value="">Seleccionar producto...</option>
+                {filteredProducts.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.sku} - {p.nombre}
+                  </option>
+                ))}
+              </select>
+              <input
+                type="number"
+                min="1"
+                value={qty}
+                onChange={(e) => setQty(Number(e.target.value))}
+                placeholder="Cant."
+                className="sm:col-span-2 rounded-lg border border-slate-200 bg-white px-2 py-1.5"
+              />
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                value={unitCost}
+                onChange={(e) => setUnitCost(Number(e.target.value))}
+                placeholder="Costo C$"
+                className="sm:col-span-2 rounded-lg border border-slate-200 bg-white px-2 py-1.5"
+              />
+              <button
+                type="button"
+                onClick={addLine}
+                className="sm:col-span-1 rounded-lg bg-[#0F172A] px-2 py-1.5 font-semibold text-white"
+              >
+                +
+              </button>
+            </div>
+
+            {lines.length > 0 && (
+              <div className="space-y-1.5 pt-2">
+                {lines.map((l, idx) => (
+                  <div
+                    key={`${l.productoId}-${idx}`}
+                    className="flex items-center justify-between rounded bg-white px-3 py-1.5 border border-slate-200"
+                  >
+                    <span>
+                      <strong>{l.cantidad}x</strong> {l.nombre} @{' '}
+                      {formatMoney(l.costoUnitarioNIO, cur, rate)}
+                    </span>
+                    <div className="flex items-center gap-3">
+                      <span className="font-semibold">
+                        {formatMoney(l.cantidad * l.costoUnitarioNIO, cur, rate)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setLines((prev) => prev.filter((_, i) => i !== idx))}
+                        className="text-rose-500"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="flex items-center justify-between border-t border-slate-200 pt-3">
+            <span className="text-sm font-bold text-slate-900">
+              Total Compra: {formatMoney(totalNIO, cur, rate)}
+            </span>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setModalOpen(false)}
+                className="rounded-lg border border-slate-200 px-4 py-2"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={lines.length === 0}
+                className="rounded-lg bg-[#1E3A8A] px-4 py-2 font-semibold text-white disabled:opacity-40"
+              >
+                Guardar Compra
+              </button>
+            </div>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+};

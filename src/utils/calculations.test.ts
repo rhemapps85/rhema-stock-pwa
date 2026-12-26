@@ -1,0 +1,150 @@
+import { describe, expect, it } from 'vitest';
+import { createPaletasDemoState } from '../data/demoPreset';
+import {
+  closeMonth,
+  deleteCategory,
+  registerAccountTransfer,
+  registerManualCashFlow,
+  registerPayablePayment,
+  registerPurchase,
+  registerReceivablePayment,
+  registerSale,
+} from '../store/engine';
+import {
+  computeCategoryPerformance,
+  computeDashboardKPIs,
+  computeTopSoldProducts,
+} from './analytics';
+import { convertCurrency, formatDateNI } from './formatters';
+
+describe('Rhema Stock - Cálculos financieros y validaciones', () => {
+  it('convierte correctamente entre NIO y USD y formatea fechas DD/MM/YYYY', () => {
+    const dual = convertCurrency(100, 'USD', 36.62);
+    expect(dual.montoNIO).toBe(3662);
+    expect(dual.montoUSD).toBe(100);
+    expect(formatDateNI('2026-12-25T10:00:00.000Z')).toBe('25/12/2026');
+  });
+
+  it('calcula KPIs, utilidad neta y conciliación sin doble conteo de compras vs gastos', () => {
+    const state = createPaletasDemoState();
+    const kpis = computeDashboardKPIs({
+      sales: state.sales,
+      purchases: state.purchases,
+      cashFlow: state.cashFlow,
+      receivables: state.receivables,
+      payables: state.payables,
+      accounts: state.accounts,
+      products: state.products,
+      tasaCambio: state.config.tasaCambio,
+    });
+
+    // Ventas demo: VTA-1001 (2550, costo 1180) + VTA-1002 (2600, costo 1360) = 5150, costo 2540
+    expect(kpis.ingresosVentasTotalNIO).toBe(5150);
+    expect(kpis.costoVentasNIO).toBe(2540);
+    expect(kpis.utilidadBrutaNIO).toBe(2610);
+
+    // Gastos operativos demo: FLJ-0004 (1450) + FLJ-0006 (480) = 1930 (excluye compras FLJ-0001 y pago CxP FLJ-0003)
+    expect(kpis.gastosOperativosNIO).toBe(1930);
+    // Utilidad Neta Estimada = 2610 + 0 - 1930 = 680
+    expect(kpis.utilidadNetaEstimadaNIO).toBe(680);
+    expect(kpis.saldoPorCobrarNIO).toBe(1600);
+    expect(kpis.saldoPorPagarNIO).toBe(2320);
+  });
+
+  it('calcula Top productos vendidos y consolidado por categoría', () => {
+    const state = createPaletasDemoState();
+    const top = computeTopSoldProducts(state.sales, state.categories, 3);
+    expect(top.length).toBe(3);
+    expect(top[0].productoNombre).toBe('Paleta Mango Chamoy');
+    expect(top[0].montoNIO).toBe(1750);
+
+    const cats = computeCategoryPerformance(state.categories, state.products, state.sales);
+    const catAgua = cats.find((c) => c.categoriaId === 'CAT-001');
+    expect(catAgua).toBeDefined();
+    expect(catAgua?.ventasMontoNIO).toBe(2950); // 1200 + 1750
+  });
+
+  it('bloquea eliminación física de categoría con productos asociados', () => {
+    const state = createPaletasDemoState();
+    const res = deleteCategory(state, 'CAT-001');
+    expect(res.ok).toBe(false);
+    expect(res.error).toContain('asociado');
+  });
+
+  it('bloquea venta que deja stock negativo si la categoría no lo permite', () => {
+    const state = createPaletasDemoState();
+    // PRD-007 (Insumos) tiene stockActual = 0 y permitirVentaSinStock = false
+    const res = registerSale(state, {
+      fecha: new Date().toISOString(),
+      cliente: 'Cliente Prueba',
+      metodoPago: 'Efectivo',
+      cuentaId: 'CTA-001',
+      moneda: 'NIO',
+      descuentoNIO: 0,
+      lineas: [{ productoId: 'PRD-007', cantidad: 1, precioUnitarioNIO: 165 }],
+    });
+    expect(res.ok).toBe(false);
+    expect(res.error).toContain('Stock insuficiente');
+  });
+
+  it('impide abonos mayores al saldo pendiente en CxC y CxP', () => {
+    const state = createPaletasDemoState();
+    const resCxC = registerReceivablePayment(state, {
+      cxcId: 'CXC-0001',
+      fecha: new Date().toISOString(),
+      cuentaId: 'CTA-001',
+      moneda: 'NIO',
+      montoOriginal: 5000, // saldo es 1600
+    });
+    expect(resCxC.ok).toBe(false);
+
+    const resCxP = registerPayablePayment(state, {
+      cxpId: 'CXP-0001',
+      fecha: new Date().toISOString(),
+      cuentaId: 'CTA-001',
+      moneda: 'NIO',
+      montoOriginal: 4000, // saldo es 2320
+    });
+    expect(resCxP.ok).toBe(false);
+  });
+
+  it('respeta cierres mensuales bloqueados y registra diferencial cambiario en transferencias', () => {
+    let state = createPaletasDemoState();
+    const closeRes = closeMonth(state, '2026-10', 'Cierre prueba');
+    expect(closeRes.ok).toBe(true);
+    state = closeRes.state;
+
+    const blockedPurchase = registerPurchase(state, {
+      fecha: '2026-10-15T12:00:00.000Z',
+      proveedor: 'Proveedor X',
+      metodoPago: 'Efectivo',
+      cuentaId: 'CTA-001',
+      moneda: 'NIO',
+      lineas: [{ productoId: 'PRD-001', cantidad: 5, costoUnitarioNIO: 14 }],
+    });
+    expect(blockedPurchase.ok).toBe(false);
+    expect(blockedPurchase.error).toContain('cerrado');
+
+    const transferRes = registerAccountTransfer(state, {
+      fecha: new Date().toISOString(),
+      cuentaOrigenId: 'CTA-002', // USD
+      cuentaDestinoId: 'CTA-001', // NIO
+      montoOrigen: 100,
+      tasaAplicada: 37.0, // oficial 36.62 -> dif = 38 NIO
+    });
+    expect(transferRes.ok).toBe(true);
+    expect(transferRes.state.cashFlow[0].diferencialCambiarioNIO).toBe(38);
+
+    // Transferencia interna no debe alterar gastos operativos
+    const expenseRes = registerManualCashFlow(transferRes.state, {
+      fecha: new Date().toISOString(),
+      tipo: 'EGRESO',
+      rubro: 'Alquiler',
+      descripcion: 'Alquiler bodega',
+      cuentaId: 'CTA-001',
+      moneda: 'NIO',
+      montoOriginal: 500,
+    });
+    expect(expenseRes.ok).toBe(true);
+  });
+});
