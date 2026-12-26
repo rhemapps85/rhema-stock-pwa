@@ -249,6 +249,7 @@ export function upsertProduct(
     stockReservado: existing ? existing.stockReservado : 0,
     stockMinimo: Math.max(0, Number(product.stockMinimo) || 0),
     activo: product.activo ?? true,
+    imagenUrl: product.imagenUrl?.trim() || undefined,
     creadoEn: existing ? existing.creadoEn : new Date().toISOString(),
   };
 

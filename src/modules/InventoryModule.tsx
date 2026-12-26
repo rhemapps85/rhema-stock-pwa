@@ -3,6 +3,7 @@ import {
   ArrowLeftRight,
   Edit2,
   FolderTree,
+  ImagePlus,
   Layers,
   Package,
   Plus,
@@ -27,6 +28,7 @@ import {
   getAvailableStock,
   getStockStatus,
 } from '../utils/formatters';
+import { compressImageFile } from '../utils/imageUtils';
 
 interface Props {
   state: AppState;
@@ -55,6 +57,7 @@ export const InventoryModule: React.FC<Props> = ({ state, applyAction }) => {
     stockActual: 0,
     stockMinimo: 10,
     activo: true,
+    imagenUrl: '',
   });
 
   // Category modal
@@ -126,6 +129,7 @@ export const InventoryModule: React.FC<Props> = ({ state, applyAction }) => {
       stockActual: 0,
       stockMinimo: defaultCat?.stockMinimoDefault ?? 10,
       activo: true,
+      imagenUrl: '',
     });
     setProdModalOpen(true);
   };
@@ -142,6 +146,7 @@ export const InventoryModule: React.FC<Props> = ({ state, applyAction }) => {
       stockActual: p.stockActual,
       stockMinimo: p.stockMinimo,
       activo: p.activo,
+      imagenUrl: p.imagenUrl || '',
     });
     setProdModalOpen(true);
   };
@@ -360,8 +365,23 @@ export const InventoryModule: React.FC<Props> = ({ state, applyAction }) => {
                             {p.sku}
                           </td>
                           <td className="py-2.5 px-4">
-                            <p className="font-medium text-slate-900">{p.nombre}</p>
-                            <p className="text-[11px] text-slate-400">{p.unidad}</p>
+                            <div className="flex items-center gap-2.5">
+                              {p.imagenUrl ? (
+                                <img
+                                  src={p.imagenUrl}
+                                  alt={p.nombre}
+                                  className="h-9 w-9 shrink-0 rounded-lg border border-slate-200 object-cover"
+                                />
+                              ) : (
+                                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-400">
+                                  <Package className="h-4 w-4" />
+                                </div>
+                              )}
+                              <div>
+                                <p className="font-medium text-slate-900">{p.nombre}</p>
+                                <p className="text-[11px] text-slate-400">{p.unidad}</p>
+                              </div>
+                            </div>
                           </td>
                           <td className="py-2.5 px-4">
                             {cat && (
@@ -742,6 +762,64 @@ export const InventoryModule: React.FC<Props> = ({ state, applyAction }) => {
               />
             </div>
           </div>
+          <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 space-y-2">
+            <label className="block font-medium text-slate-700">
+              Imagen del producto (opcional)
+            </label>
+            <div className="flex flex-wrap items-center gap-3">
+              {prodForm.imagenUrl ? (
+                <img
+                  src={prodForm.imagenUrl}
+                  alt="Vista previa"
+                  className="h-14 w-14 rounded-lg border border-slate-200 object-cover bg-white"
+                />
+              ) : (
+                <div className="flex h-14 w-14 items-center justify-center rounded-lg border border-dashed border-slate-300 bg-white text-slate-400">
+                  <ImagePlus className="h-5 w-5" />
+                </div>
+              )}
+              <div className="flex-1 min-w-[180px] space-y-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="cursor-pointer inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-100">
+                    <ImagePlus className="h-3.5 w-3.5 text-[#1E3A8A]" />
+                    Subir foto (PC / Celular)
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        try {
+                          const dataUrl = await compressImageFile(file, 240, 0.75);
+                          setProdForm((f) => ({ ...f, imagenUrl: dataUrl }));
+                        } catch {
+                          // ignore invalid image
+                        }
+                      }}
+                    />
+                  </label>
+                  {prodForm.imagenUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setProdForm((f) => ({ ...f, imagenUrl: '' }))}
+                      className="rounded-lg border border-rose-200 bg-white px-2.5 py-1.5 text-rose-600 hover:bg-rose-50"
+                    >
+                      Quitar
+                    </button>
+                  )}
+                </div>
+                <input
+                  type="url"
+                  value={prodForm.imagenUrl.startsWith('data:') ? '' : prodForm.imagenUrl}
+                  onChange={(e) => setProdForm((f) => ({ ...f, imagenUrl: e.target.value }))}
+                  placeholder="O pega una URL de imagen (https://...)"
+                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px]"
+                />
+              </div>
+            </div>
+          </div>
+
           <label className="flex items-center gap-2 text-slate-700">
             <input
               type="checkbox"

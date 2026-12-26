@@ -192,9 +192,18 @@ export const SalesPosModule: React.FC<Props> = ({ state, applyAction }) => {
                         Disp: {avail}
                       </span>
                     </div>
-                    <p className="mt-1.5 text-xs font-semibold text-slate-900 line-clamp-2">
-                      {p.nombre}
-                    </p>
+                    <div className="mt-2 flex items-center gap-2.5">
+                      {p.imagenUrl && (
+                        <img
+                          src={p.imagenUrl}
+                          alt={p.nombre}
+                          className="h-11 w-11 shrink-0 rounded-lg border border-slate-200 object-cover"
+                        />
+                      )}
+                      <p className="text-xs font-semibold text-slate-900 line-clamp-2">
+                        {p.nombre}
+                      </p>
+                    </div>
                   </div>
                   <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-2">
                     <span className="text-xs font-bold text-[#1E3A8A]">

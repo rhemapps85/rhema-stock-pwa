@@ -66,6 +66,7 @@ export interface Product {
   stockReservado: number;
   stockMinimo: number;
   activo: boolean;
+  imagenUrl?: string;
   creadoEn: string;
 }
 
