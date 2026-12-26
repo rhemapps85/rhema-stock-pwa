@@ -80,10 +80,27 @@ export function useAppStore() {
 
   const updateConfig = useCallback(
     (partial: Partial<BusinessConfig>) => {
-      setState((prev) => ({
-        ...prev,
-        config: { ...prev.config, ...partial },
-      }));
+      setState((prev) => {
+        const nextConfig = { ...prev.config, ...partial };
+        const shouldQueue = Boolean(nextConfig.appsScriptUrl);
+        return {
+          ...prev,
+          config: nextConfig,
+          syncQueue: shouldQueue
+            ? [
+                ...prev.syncQueue,
+                {
+                  id: `SYNC-${Date.now()}`,
+                  timestamp: new Date().toISOString(),
+                  action: 'UPSERT_ALL',
+                  entity: 'config',
+                  payload: nextConfig,
+                  retries: 0,
+                },
+              ]
+            : prev.syncQueue,
+        };
+      });
       showToast('success', 'Configuración actualizada.');
     },
     [showToast]
@@ -91,7 +108,26 @@ export function useAppStore() {
 
   const loadPaletasDemo = useCallback(
     (customName?: string) => {
-      setState(createPaletasDemoState(customName));
+      setState((prev) => {
+        const next = createPaletasDemoState(customName);
+        const url = prev.config.appsScriptUrl;
+        return {
+          ...next,
+          config: { ...next.config, appsScriptUrl: url },
+          syncQueue: url
+            ? [
+                {
+                  id: `SYNC-${Date.now()}`,
+                  timestamp: new Date().toISOString(),
+                  action: 'UPSERT_ALL',
+                  entity: 'reset_demo',
+                  payload: {},
+                  retries: 0,
+                },
+              ]
+            : [],
+        };
+      });
       showToast('info', 'Preset "Negocio de Paletas" cargado con datos de demostración.');
     },
     [showToast]
@@ -99,7 +135,26 @@ export function useAppStore() {
 
   const startBlankBusiness = useCallback(
     (nombreNegocio: string) => {
-      setState(createBlankBusinessState(nombreNegocio));
+      setState((prev) => {
+        const next = createBlankBusinessState(nombreNegocio);
+        const url = prev.config.appsScriptUrl;
+        return {
+          ...next,
+          config: { ...next.config, appsScriptUrl: url },
+          syncQueue: url
+            ? [
+                {
+                  id: `SYNC-${Date.now()}`,
+                  timestamp: new Date().toISOString(),
+                  action: 'UPSERT_ALL',
+                  entity: 'reset_blank',
+                  payload: {},
+                  retries: 0,
+                },
+              ]
+            : [],
+        };
+      });
       showToast('info', `Espacio limpio creado para "${nombreNegocio}".`);
     },
     [showToast]
@@ -125,31 +180,43 @@ export function useAppStore() {
     }
   }, [state, showToast]);
 
-  const pullFromSheets = useCallback(async () => {
-    if (!state.config.appsScriptUrl) {
-      showToast('error', 'Configura la URL de Google Apps Script primero.');
-      return;
-    }
-    setSyncing(true);
-    const res = await fetchFromGoogleSheets(state.config.appsScriptUrl);
-    setSyncing(false);
-    if (res.ok && res.data) {
-      setState((prev) => ({
-        ...prev,
-        ...res.data,
-        config: {
-          ...prev.config,
-          ...(res.data?.config || {}),
-          appsScriptUrl: prev.config.appsScriptUrl,
-          ultimaSincronizacion: new Date().toISOString(),
-        },
-        syncQueue: [],
-      }));
-      showToast('success', res.message);
-    } else {
-      showToast('error', res.message);
-    }
-  }, [state.config.appsScriptUrl, showToast]);
+  const pullingRef = useRef(false);
+  const pullFromSheets = useCallback(
+    async (silent = false) => {
+      if (!state.config.appsScriptUrl) {
+        if (!silent) showToast('error', 'Configura la URL de Google Apps Script primero.');
+        return;
+      }
+      if (pullingRef.current) return;
+      pullingRef.current = true;
+      if (!silent) setSyncing(true);
+      const res = await fetchFromGoogleSheets(state.config.appsScriptUrl);
+      if (!silent) setSyncing(false);
+      pullingRef.current = false;
+
+      if (res.ok && res.data) {
+        setState((prev) => {
+          // Do not overwrite if local changes were queued while fetching
+          if (prev.syncQueue.length > 0) return prev;
+          return {
+            ...prev,
+            ...res.data,
+            config: {
+              ...prev.config,
+              ...(res.data?.config || {}),
+              appsScriptUrl: prev.config.appsScriptUrl,
+              ultimaSincronizacion: new Date().toISOString(),
+            },
+            syncQueue: [],
+          };
+        });
+        if (!silent) showToast('success', res.message);
+      } else if (!silent) {
+        showToast('error', res.message);
+      }
+    },
+    [state.config.appsScriptUrl, showToast]
+  );
 
   const didInitialPullRef = useRef(false);
   useEffect(() => {
@@ -160,9 +227,53 @@ export function useAppStore() {
       state.syncQueue.length === 0
     ) {
       didInitialPullRef.current = true;
-      void pullFromSheets();
+      void pullFromSheets(false);
     }
   }, [isOnline, state.config.appsScriptUrl, state.syncQueue.length, pullFromSheets]);
+
+  // Background silent pull every 2s (sequential, only when tab is visible and no local queue)
+  useEffect(() => {
+    if (!isOnline || !state.config.appsScriptUrl) return;
+    let cancelled = false;
+    let timerId: number | undefined;
+
+    const scheduleNext = () => {
+      if (cancelled) return;
+      timerId = window.setTimeout(async () => {
+        if (
+          !cancelled &&
+          document.visibilityState === 'visible' &&
+          !syncing &&
+          state.syncQueue.length === 0
+        ) {
+          await pullFromSheets(true);
+        }
+        scheduleNext();
+      }, 2000);
+    };
+
+    scheduleNext();
+
+    const handleVisibilityOrFocus = () => {
+      if (
+        document.visibilityState === 'visible' &&
+        !syncing &&
+        state.syncQueue.length === 0
+      ) {
+        void pullFromSheets(true);
+      }
+    };
+
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+
+    return () => {
+      cancelled = true;
+      if (timerId !== undefined) window.clearTimeout(timerId);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+    };
+  }, [isOnline, state.config.appsScriptUrl, state.syncQueue.length, syncing, pullFromSheets]);
 
   // Auto-flush pending queue when coming back online
   useEffect(() => {
