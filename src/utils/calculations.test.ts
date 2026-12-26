@@ -9,6 +9,8 @@ import {
   registerPurchase,
   registerReceivablePayment,
   registerSale,
+  updateManualCashFlow,
+  upsertAccount,
 } from '../store/engine';
 import {
   computeCategoryPerformance,
@@ -147,4 +149,49 @@ describe('Rhema Stock - Cálculos financieros y validaciones', () => {
     });
     expect(expenseRes.ok).toBe(true);
   });
+
+  it('permite crear/editar múltiples cuentas y editar movimientos manuales recalculando saldos', () => {
+    let state = createPaletasDemoState();
+    const accRes = upsertAccount(state, {
+      nombre: 'Banco Banpro C$',
+      tipo: 'Banco',
+      moneda: 'NIO',
+      saldoInicial: 5000,
+      activo: true,
+    });
+    expect(accRes.ok).toBe(true);
+    state = accRes.state;
+    const banpro = state.accounts.find((a) => a.nombre === 'Banco Banpro C$');
+    expect(banpro?.saldoActual).toBe(5000);
+
+    // Registrar gasto de 1000 en Banpro -> saldo 4000
+    const addFlow = registerManualCashFlow(state, {
+      fecha: new Date().toISOString(),
+      tipo: 'EGRESO',
+      rubro: 'Alquiler',
+      descripcion: 'Pago parcial',
+      cuentaId: banpro!.id,
+      moneda: 'NIO',
+      montoOriginal: 1000,
+    });
+    expect(addFlow.ok).toBe(true);
+    state = addFlow.state;
+    expect(state.accounts.find((a) => a.id === banpro!.id)?.saldoActual).toBe(4000);
+
+    const flowId = state.cashFlow[0].id;
+    // Editar gasto de 1000 a 1500 -> revierte 1000 (5000) y aplica 1500 -> saldo 3500
+    const editFlow = updateManualCashFlow(state, {
+      id: flowId,
+      tipo: 'EGRESO',
+      rubro: 'Alquiler',
+      descripcion: 'Pago corregido',
+      cuentaId: banpro!.id,
+      moneda: 'NIO',
+      montoOriginal: 1500,
+    });
+    expect(editFlow.ok).toBe(true);
+    expect(editFlow.state.accounts.find((a) => a.id === banpro!.id)?.saldoActual).toBe(3500);
+    expect(editFlow.state.cashFlow[0].descripcion).toBe('Pago corregido');
+  });
 });
+

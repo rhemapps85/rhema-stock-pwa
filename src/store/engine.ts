@@ -1,4 +1,5 @@
 import type {
+  AccountFund,
   AppState,
   AuditLogEntry,
   CashFlowEntry,
@@ -1286,3 +1287,173 @@ export function toggleMonthlyCloseLock(state: AppState, closeId: string): Action
   };
   return { ok: true, state: nextState };
 }
+
+export function upsertAccount(
+  state: AppState,
+  input: {
+    id?: string;
+    nombre: string;
+    tipo: AccountFund['tipo'];
+    moneda: CurrencyCode;
+    saldoInicial?: number;
+    activo: boolean;
+  }
+): ActionResult {
+  if (state.config.rolActual === 'Solo lectura') {
+    return { ok: false, error: 'Permiso denegado: rol Solo lectura.', state };
+  }
+  const cleanName = input.nombre.trim();
+  if (!cleanName) {
+    return { ok: false, error: 'El nombre de la cuenta/caja es obligatorio.', state };
+  }
+
+  const existing = input.id ? state.accounts.find((a) => a.id === input.id) : undefined;
+  if (existing) {
+    const updated: AccountFund = {
+      ...existing,
+      nombre: cleanName,
+      tipo: input.tipo,
+      activo: input.activo,
+    };
+    const nextState: AppState = {
+      ...state,
+      accounts: state.accounts.map((a) => (a.id === existing.id ? updated : a)),
+      auditLog: appendAudit(
+        state,
+        'Caja y Gastos',
+        'EDITAR_CUENTA',
+        existing.id,
+        `${cleanName} (${updated.tipo} - ${updated.activo ? 'Activa' : 'Inactiva'})`
+      ),
+      syncQueue: enqueueSync(state, 'accounts', updated),
+    };
+    return { ok: true, state: nextState };
+  }
+
+  const id = generateNextDocNumber('CTA', state.accounts.map((a) => a.id));
+  const newAcc: AccountFund = {
+    id,
+    nombre: cleanName,
+    tipo: input.tipo,
+    moneda: input.moneda,
+    saldoActual: round2(Number(input.saldoInicial) || 0),
+    activo: input.activo,
+  };
+
+  const nextState: AppState = {
+    ...state,
+    accounts: [...state.accounts, newAcc],
+    auditLog: appendAudit(
+      state,
+      'Caja y Gastos',
+      'CREAR_CUENTA',
+      id,
+      `${cleanName} (${newAcc.tipo}, ${newAcc.moneda}, saldo inicial: ${newAcc.saldoActual})`
+    ),
+    syncQueue: enqueueSync(state, 'accounts', newAcc),
+  };
+  return { ok: true, state: nextState };
+}
+
+export function updateManualCashFlow(
+  state: AppState,
+  input: {
+    id: string;
+    tipo: 'INGRESO' | 'EGRESO';
+    rubro: string;
+    descripcion: string;
+    cuentaId: string;
+    moneda: CurrencyCode;
+    montoOriginal: number;
+    comprobante?: string;
+    recurrencia?: 'Ninguna' | 'Semanal' | 'Quincenal' | 'Mensual';
+    adminOverride?: boolean;
+  }
+): ActionResult {
+  const oldEntry = state.cashFlow.find((c) => c.id === input.id);
+  if (!oldEntry) {
+    return { ok: false, error: 'Movimiento no encontrado.', state };
+  }
+
+  const periodCheck = canWriteInPeriod(state, oldEntry.fecha, input.adminOverride);
+  if (!periodCheck.allowed) {
+    return { ok: false, error: periodCheck.reason, state };
+  }
+
+  if (oldEntry.referenciaTipo && oldEntry.referenciaTipo !== 'Manual') {
+    return {
+      ok: false,
+      error: `Este movimiento proviene de ${oldEntry.referenciaTipo} (${oldEntry.referenciaId || ''}) y no puede editarse directamente aquí para preservar la conciliación.`,
+      state,
+    };
+  }
+
+  if (input.montoOriginal <= 0 || !input.descripcion.trim()) {
+    return { ok: false, error: 'Descripción y monto mayor a cero son obligatorios.', state };
+  }
+
+  const newAcc = state.accounts.find((a) => a.id === input.cuentaId);
+  if (!newAcc) {
+    return { ok: false, error: 'Cuenta/fondo no encontrado.', state };
+  }
+
+  const oldAccId =
+    oldEntry.tipo === 'INGRESO' ? oldEntry.cuentaDestinoId : oldEntry.cuentaOrigenId;
+
+  // 1. Reverse old impact
+  let accounts = state.accounts.map((a) => {
+    if (a.id !== oldAccId) return a;
+    const oldDelta = a.moneda === 'NIO' ? oldEntry.montoNIO : oldEntry.montoUSD;
+    const reversedBalance =
+      oldEntry.tipo === 'INGRESO'
+        ? round2(a.saldoActual - oldDelta)
+        : round2(a.saldoActual + oldDelta);
+    return { ...a, saldoActual: reversedBalance };
+  });
+
+  // 2. Apply new impact
+  const dual = convertCurrency(input.montoOriginal, input.moneda, state.config.tasaCambio);
+  accounts = accounts.map((a) => {
+    if (a.id !== newAcc.id) return a;
+    const newDelta = a.moneda === 'NIO' ? dual.montoNIO : dual.montoUSD;
+    const updatedBalance =
+      input.tipo === 'INGRESO'
+        ? round2(a.saldoActual + newDelta)
+        : round2(a.saldoActual - newDelta);
+    return { ...a, saldoActual: updatedBalance };
+  });
+
+  const updatedEntry: CashFlowEntry = {
+    ...oldEntry,
+    tipo: input.tipo,
+    naturaleza: input.tipo === 'INGRESO' ? 'INGRESO_EXTRAORDINARIO' : 'GASTO_OPERATIVO',
+    rubro: input.rubro,
+    descripcion: input.descripcion.trim(),
+    cuentaOrigenId: input.tipo === 'EGRESO' ? newAcc.id : undefined,
+    cuentaDestinoId: input.tipo === 'INGRESO' ? newAcc.id : undefined,
+    monedaOriginal: input.moneda,
+    montoOriginal: dual.montoOriginal,
+    tasaCambio: dual.tasaCambio,
+    montoNIO: dual.montoNIO,
+    montoUSD: dual.montoUSD,
+    comprobante: input.comprobante,
+    recurrencia: input.recurrencia || 'Ninguna',
+  };
+
+  const nextState: AppState = {
+    ...state,
+    accounts,
+    cashFlow: state.cashFlow.map((c) => (c.id === oldEntry.id ? updatedEntry : c)),
+    auditLog: appendAudit(
+      state,
+      'Caja y Gastos',
+      'EDITAR_MOVIMIENTO_CAJA',
+      oldEntry.id,
+      `${updatedEntry.rubro}: ${updatedEntry.descripcion} (C$ ${dual.montoNIO})`
+    ),
+    syncQueue: enqueueSync(state, 'cashFlow', updatedEntry),
+  };
+
+  return { ok: true, state: nextState };
+}
+
