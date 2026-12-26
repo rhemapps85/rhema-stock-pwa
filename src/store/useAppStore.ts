@@ -145,34 +145,31 @@ export function useAppStore() {
 
   const applyAction = useCallback(
     (fn: (prev: AppState) => ActionResult, successMessage?: string): boolean => {
-      let succeeded = false;
-      setState((prev) => {
-        const res = fn(prev);
-        if (!res.ok) {
-          showToast('error', res.error || 'No se pudo completar la operación.');
-          return prev;
-        }
-        succeeded = true;
-        const nextState =
-          firebaseUser && res.state.syncQueue.length === 0
-            ? {
-                ...res.state,
-                syncQueue: [
-                  {
-                    id: `SYNC-${Date.now()}`,
-                    timestamp: new Date().toISOString(),
-                    action: 'UPSERT_ALL' as const,
-                    entity: 'firestore',
-                    payload: {},
-                    retries: 0,
-                  },
-                ],
-              }
-            : res.state;
-        if (successMessage) showToast('success', successMessage);
-        return nextState;
-      });
-      return succeeded;
+      const res = fn(stateRef.current);
+      if (!res.ok) {
+        showToast('error', res.error || 'No se pudo completar la operación.');
+        return false;
+      }
+      const nextState =
+        firebaseUser && res.state.syncQueue.length === 0
+          ? {
+              ...res.state,
+              syncQueue: [
+                {
+                  id: `SYNC-${Date.now()}`,
+                  timestamp: new Date().toISOString(),
+                  action: 'UPSERT_ALL' as const,
+                  entity: 'firestore',
+                  payload: {},
+                  retries: 0,
+                },
+              ],
+            }
+          : res.state;
+      stateRef.current = nextState;
+      setState(nextState);
+      if (successMessage) showToast('success', successMessage);
+      return true;
     },
     [firebaseUser, showToast]
   );
