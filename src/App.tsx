@@ -2,9 +2,11 @@ import { useEffect, useState } from 'react';
 import {
   Boxes,
   ClipboardList,
+  Cloud,
   CreditCard,
   Download,
   LayoutDashboard,
+  LogOut,
   Menu,
   Receipt,
   RefreshCw,
@@ -48,6 +50,9 @@ export function App() {
     state,
     isOnline,
     syncing,
+    firebaseUser,
+    loginWithGoogle,
+    logoutGoogle,
     toast,
     applyAction,
     updateConfig,
@@ -219,6 +224,43 @@ export function App() {
                 $ USD
               </button>
             </div>
+
+            {/* Firebase Realtime Cloud Auth */}
+            {firebaseUser ? (
+              <div className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-[11px] font-medium text-[#1E3A8A]">
+                <Cloud className="h-3.5 w-3.5 shrink-0" />
+                <span className="hidden md:inline max-w-[140px] truncate">
+                  {firebaseUser.email || 'Tiempo Real'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void logoutGoogle()}
+                  className="ml-1 rounded p-0.5 text-slate-500 hover:bg-blue-100 hover:text-slate-900"
+                  title="Cerrar sesión de nube"
+                >
+                  <LogOut className="h-3 w-3" />
+                </button>
+              </div>
+            ) : typeof window !== 'undefined' && window.self !== window.top ? (
+              <a
+                href={window.location.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E3A8A] px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-[#0F172A]"
+              >
+                <Cloud className="h-3.5 w-3.5" /> Abrir en Navegador para Nube
+              </a>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void loginWithGoogle()}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E3A8A] px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-[#0F172A]"
+                title="Inicia sesión con Google para sincronizar en tiempo real entre dispositivos"
+              >
+                <Cloud className="h-3.5 w-3.5" />
+                <span>Tiempo Real (Google)</span>
+              </button>
+            )}
 
             {/* Online / Sync status */}
             <button

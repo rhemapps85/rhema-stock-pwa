@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { onAuthStateChanged, type User } from 'firebase/auth';
 import { createBlankBusinessState, createPaletasDemoState } from '../data/demoPreset';
+import { auth, signInWithGooglePopup, signOutFirebase } from '../firebase';
+import { pushStateToFirestore, subscribeToFirestoreWorkspace } from '../services/firestoreSync';
 import { fetchFromGoogleSheets, syncWithGoogleSheets } from '../services/sheetsSync';
 import type { AppState, BusinessConfig } from '../types/domain';
 import type { ActionResult } from './engine';
@@ -27,9 +30,20 @@ export function useAppStore() {
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
   const [syncing, setSyncing] = useState(false);
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
   const [toast, setToast] = useState<{ type: 'success' | 'error' | 'info'; message: string } | null>(
     null
   );
+
+  // Normalize 127.0.0.1 to localhost for Firebase Auth popup compatibility
+  useEffect(() => {
+    if (typeof window !== 'undefined' && window.location.hostname === '127.0.0.1') {
+      const url = new URL(window.location.href);
+      url.hostname = 'localhost';
+      window.location.replace(url.toString());
+    }
+  }, []);
 
   useEffect(() => {
     try {
@@ -60,6 +74,75 @@ export function useAppStore() {
     return () => clearTimeout(t);
   }, [toast]);
 
+  // Track Firebase Auth state
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (user) => {
+      setFirebaseUser(user);
+      setAuthReady(true);
+    });
+    return () => unsub();
+  }, []);
+
+  // Subscribe to real-time Firestore workspace when signed in
+  const seededFirestoreRef = useRef(false);
+  const stateRef = useRef(state);
+  stateRef.current = state;
+
+  useEffect(() => {
+    if (!firebaseUser) {
+      seededFirestoreRef.current = false;
+      return;
+    }
+
+    const unsub = subscribeToFirestoreWorkspace(firebaseUser.uid, (remotePartial, hasRemoteData) => {
+      if (!hasRemoteData) {
+        if (!seededFirestoreRef.current) {
+          seededFirestoreRef.current = true;
+          void pushStateToFirestore(firebaseUser.uid, stateRef.current).catch((err) => {
+            showToast('error', err instanceof Error ? err.message : 'Error inicializando Firestore.');
+          });
+        }
+        return;
+      }
+
+      setState((prev) => {
+        if (prev.syncQueue.length > 0) return prev;
+        return {
+          ...prev,
+          ...remotePartial,
+          config: {
+            ...prev.config,
+            ...(remotePartial.config || {}),
+            appsScriptUrl: prev.config.appsScriptUrl,
+            ultimaSincronizacion: new Date().toISOString(),
+          },
+          syncQueue: [],
+        };
+      });
+    });
+
+    return () => unsub();
+  }, [firebaseUser, showToast]);
+
+  const loginWithGoogle = useCallback(async () => {
+    try {
+      await signInWithGooglePopup();
+      showToast('success', 'Conectado a Firestore en tiempo real.');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'No se pudo iniciar sesión con Google.';
+      showToast('error', msg);
+    }
+  }, [showToast]);
+
+  const logoutGoogle = useCallback(async () => {
+    try {
+      await signOutFirebase();
+      showToast('info', 'Sesión de nube cerrada.');
+    } catch {
+      showToast('error', 'Error al cerrar sesión.');
+    }
+  }, [showToast]);
+
   const applyAction = useCallback(
     (fn: (prev: AppState) => ActionResult, successMessage?: string): boolean => {
       let succeeded = false;
@@ -70,40 +153,58 @@ export function useAppStore() {
           return prev;
         }
         succeeded = true;
+        const nextState =
+          firebaseUser && res.state.syncQueue.length === 0
+            ? {
+                ...res.state,
+                syncQueue: [
+                  {
+                    id: `SYNC-${Date.now()}`,
+                    timestamp: new Date().toISOString(),
+                    action: 'UPSERT_ALL' as const,
+                    entity: 'firestore',
+                    payload: {},
+                    retries: 0,
+                  },
+                ],
+              }
+            : res.state;
         if (successMessage) showToast('success', successMessage);
-        return res.state;
+        return nextState;
       });
       return succeeded;
     },
-    [showToast]
+    [firebaseUser, showToast]
   );
+
+  const enqueueSyncItem = (prev: AppState, entity: string, payload: unknown) => {
+    if (!prev.config.appsScriptUrl && !firebaseUser) return prev.syncQueue;
+    return [
+      ...prev.syncQueue,
+      {
+        id: `SYNC-${Date.now()}`,
+        timestamp: new Date().toISOString(),
+        action: 'UPSERT_ALL' as const,
+        entity,
+        payload,
+        retries: 0,
+      },
+    ];
+  };
 
   const updateConfig = useCallback(
     (partial: Partial<BusinessConfig>) => {
       setState((prev) => {
         const nextConfig = { ...prev.config, ...partial };
-        const shouldQueue = Boolean(nextConfig.appsScriptUrl);
+        const nextPrev = { ...prev, config: nextConfig };
         return {
-          ...prev,
-          config: nextConfig,
-          syncQueue: shouldQueue
-            ? [
-                ...prev.syncQueue,
-                {
-                  id: `SYNC-${Date.now()}`,
-                  timestamp: new Date().toISOString(),
-                  action: 'UPSERT_ALL',
-                  entity: 'config',
-                  payload: nextConfig,
-                  retries: 0,
-                },
-              ]
-            : prev.syncQueue,
+          ...nextPrev,
+          syncQueue: enqueueSyncItem(nextPrev, 'config', nextConfig),
         };
       });
       showToast('success', 'Configuración actualizada.');
     },
-    [showToast]
+    [firebaseUser, showToast]
   );
 
   const loadPaletasDemo = useCallback(
@@ -111,26 +212,15 @@ export function useAppStore() {
       setState((prev) => {
         const next = createPaletasDemoState(customName);
         const url = prev.config.appsScriptUrl;
+        const nextWithUrl = { ...next, config: { ...next.config, appsScriptUrl: url } };
         return {
-          ...next,
-          config: { ...next.config, appsScriptUrl: url },
-          syncQueue: url
-            ? [
-                {
-                  id: `SYNC-${Date.now()}`,
-                  timestamp: new Date().toISOString(),
-                  action: 'UPSERT_ALL',
-                  entity: 'reset_demo',
-                  payload: {},
-                  retries: 0,
-                },
-              ]
-            : [],
+          ...nextWithUrl,
+          syncQueue: enqueueSyncItem(nextWithUrl, 'reset_demo', {}),
         };
       });
       showToast('info', 'Preset "Negocio de Paletas" cargado con datos de demostración.');
     },
-    [showToast]
+    [firebaseUser, showToast]
   );
 
   const startBlankBusiness = useCallback(
@@ -138,47 +228,58 @@ export function useAppStore() {
       setState((prev) => {
         const next = createBlankBusinessState(nombreNegocio);
         const url = prev.config.appsScriptUrl;
+        const nextWithUrl = { ...next, config: { ...next.config, appsScriptUrl: url } };
         return {
-          ...next,
-          config: { ...next.config, appsScriptUrl: url },
-          syncQueue: url
-            ? [
-                {
-                  id: `SYNC-${Date.now()}`,
-                  timestamp: new Date().toISOString(),
-                  action: 'UPSERT_ALL',
-                  entity: 'reset_blank',
-                  payload: {},
-                  retries: 0,
-                },
-              ]
-            : [],
+          ...nextWithUrl,
+          syncQueue: enqueueSyncItem(nextWithUrl, 'reset_blank', {}),
         };
       });
       showToast('info', `Espacio limpio creado para "${nombreNegocio}".`);
     },
-    [showToast]
+    [firebaseUser, showToast]
   );
 
   const syncNow = useCallback(async () => {
-    if (!state.config.appsScriptUrl) {
-      showToast('info', 'Configura la URL de Google Apps Script en Configuración para sincronizar.');
+    if (!firebaseUser && !state.config.appsScriptUrl) {
+      showToast('info', 'Inicia sesión con Google para tiempo real o configura Google Sheets.');
       return;
     }
     setSyncing(true);
-    const result = await syncWithGoogleSheets(state.config.appsScriptUrl, state);
+    let ok = true;
+    let message = 'Sincronizado en tiempo real con Firestore.';
+    const timestamp = new Date().toISOString();
+
+    if (firebaseUser) {
+      try {
+        await pushStateToFirestore(firebaseUser.uid, state);
+      } catch (err) {
+        ok = false;
+        message = err instanceof Error ? err.message : 'Error sincronizando con Firestore.';
+      }
+    }
+
+    if (ok && state.config.appsScriptUrl) {
+      const sheetsRes = await syncWithGoogleSheets(state.config.appsScriptUrl, state);
+      if (!sheetsRes.ok) {
+        ok = false;
+        message = sheetsRes.message;
+      } else if (!firebaseUser) {
+        message = sheetsRes.message;
+      }
+    }
+
     setSyncing(false);
-    if (result.ok) {
+    if (ok) {
       setState((prev) => ({
         ...prev,
-        config: { ...prev.config, ultimaSincronizacion: result.timestamp },
+        config: { ...prev.config, ultimaSincronizacion: timestamp },
         syncQueue: [],
       }));
-      showToast('success', result.message);
+      showToast('success', message);
     } else {
-      showToast('error', result.message);
+      showToast('error', message);
     }
-  }, [state, showToast]);
+  }, [firebaseUser, state, showToast]);
 
   const pullingRef = useRef(false);
   const pullFromSheets = useCallback(
@@ -196,7 +297,6 @@ export function useAppStore() {
 
       if (res.ok && res.data) {
         setState((prev) => {
-          // Do not overwrite if local changes were queued while fetching
           if (prev.syncQueue.length > 0) return prev;
           return {
             ...prev,
@@ -218,9 +318,11 @@ export function useAppStore() {
     [state.config.appsScriptUrl, showToast]
   );
 
+  // Google Sheets fallback polling only when NOT signed into real-time Firestore
   const didInitialPullRef = useRef(false);
   useEffect(() => {
     if (
+      !firebaseUser &&
       !didInitialPullRef.current &&
       isOnline &&
       state.config.appsScriptUrl &&
@@ -229,11 +331,10 @@ export function useAppStore() {
       didInitialPullRef.current = true;
       void pullFromSheets(false);
     }
-  }, [isOnline, state.config.appsScriptUrl, state.syncQueue.length, pullFromSheets]);
+  }, [firebaseUser, isOnline, state.config.appsScriptUrl, state.syncQueue.length, pullFromSheets]);
 
-  // Background silent pull every 2s (sequential, only when tab is visible and no local queue)
   useEffect(() => {
-    if (!isOnline || !state.config.appsScriptUrl) return;
+    if (firebaseUser || !isOnline || !state.config.appsScriptUrl) return;
     let cancelled = false;
     let timerId: number | undefined;
 
@@ -253,47 +354,43 @@ export function useAppStore() {
     };
 
     scheduleNext();
-
-    const handleVisibilityOrFocus = () => {
-      if (
-        document.visibilityState === 'visible' &&
-        !syncing &&
-        state.syncQueue.length === 0
-      ) {
-        void pullFromSheets(true);
-      }
-    };
-
-    window.addEventListener('focus', handleVisibilityOrFocus);
-    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
-
     return () => {
       cancelled = true;
       if (timerId !== undefined) window.clearTimeout(timerId);
-      window.removeEventListener('focus', handleVisibilityOrFocus);
-      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
     };
-  }, [isOnline, state.config.appsScriptUrl, state.syncQueue.length, syncing, pullFromSheets]);
+  }, [firebaseUser, isOnline, state.config.appsScriptUrl, state.syncQueue.length, syncing, pullFromSheets]);
 
-  // Auto-flush pending queue when coming back online
+  // Auto-flush pending queue immediately to Firestore (and/or Sheets)
   useEffect(() => {
-    if (isOnline && state.syncQueue.length > 0 && state.config.appsScriptUrl && !syncing) {
+    if (
+      isOnline &&
+      state.syncQueue.length > 0 &&
+      (firebaseUser || state.config.appsScriptUrl) &&
+      !syncing
+    ) {
       void syncNow();
     }
-  }, [isOnline, state.syncQueue.length, state.config.appsScriptUrl, syncing, syncNow]);
+  }, [isOnline, state.syncQueue.length, firebaseUser, state.config.appsScriptUrl, syncing, syncNow]);
 
   const importFullState = useCallback(
     (newState: AppState) => {
-      setState(newState);
+      setState((prev) => ({
+        ...newState,
+        syncQueue: enqueueSyncItem({ ...newState, config: { ...newState.config, appsScriptUrl: prev.config.appsScriptUrl || newState.config.appsScriptUrl } }, 'import', {}),
+      }));
       showToast('success', 'Datos importados correctamente.');
     },
-    [showToast]
+    [firebaseUser, showToast]
   );
 
   return {
     state,
     isOnline,
     syncing,
+    firebaseUser,
+    authReady,
+    loginWithGoogle,
+    logoutGoogle,
     toast,
     setToast,
     showToast,

@@ -1,0 +1,80 @@
+rules_version = '2';
+
+// Assumed Data Model:
+// 1. Collection workspaces/{userId} (ID: Firebase Auth UID) -> fields: ownerUid (string, required, immutable), nombreNegocio (string, required, size <= 120), createdAt (timestamp, required, immutable), updatedAt (timestamp, required)
+// 2. Subcollection workspaces/{userId}/collections/{colId} (ID: entity name) -> fields: ownerUid (string, required, immutable), collectionName (string, required, size <= 60), updatedAt (timestamp, required), updatedBy (string, optional, size <= 120), itemsJson (string, required, size <= 900000)
+// Access Matrix:
+// - workspaces/{userId}: get/list/delete -> owner only (request.auth.uid == userId); create -> owner only (ownerUid == request.auth.uid); update -> owner only (ownerUid, createdAt immutable)
+// - workspaces/{userId}/collections/{colId}: get/list/delete -> owner only; create -> owner only (ownerUid == request.auth.uid); update -> owner only (ownerUid immutable)
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidWorkspace(data) {
+      return hasRequiredFields(['ownerUid', 'nombreNegocio', 'createdAt', 'updatedAt'])
+        && hasOnlyAllowedFields(['ownerUid', 'nombreNegocio', 'createdAt', 'updatedAt'])
+        && data.ownerUid is string
+        && data.ownerUid.size() > 0
+        && data.ownerUid.size() <= 128
+        && data.nombreNegocio is string
+        && data.nombreNegocio.size() > 0
+        && data.nombreNegocio.size() <= 120
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCollectionDoc(data) {
+      return hasRequiredFields(['ownerUid', 'collectionName', 'updatedAt', 'itemsJson'])
+        && hasOnlyAllowedFields(['ownerUid', 'collectionName', 'updatedAt', 'updatedBy', 'itemsJson'])
+        && data.ownerUid is string
+        && data.ownerUid.size() > 0
+        && data.ownerUid.size() <= 128
+        && data.collectionName is string
+        && data.collectionName.size() > 0
+        && data.collectionName.size() <= 60
+        && data.updatedAt is timestamp
+        && (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 120))
+        && data.itemsJson is string
+        && data.itemsJson.size() <= 900000;
+    }
+
+    match /workspaces/{userId} {
+      allow get, list, delete: if isOwner(userId);
+      allow create: if isOwner(userId)
+        && isValidWorkspace(request.resource.data)
+        && request.resource.data.ownerUid == userId;
+      allow update: if isOwner(userId)
+        && isValidWorkspace(request.resource.data)
+        && areImmutableFieldsUnchanged(['ownerUid', 'createdAt']);
+
+      match /collections/{colId} {
+        allow get, list, delete: if isOwner(userId);
+        allow create: if isOwner(userId)
+          && isValidCollectionDoc(request.resource.data)
+          && request.resource.data.ownerUid == userId;
+        allow update: if isOwner(userId)
+          && isValidCollectionDoc(request.resource.data)
+          && areImmutableFieldsUnchanged(['ownerUid']);
+      }
+    }
+  }
+}
