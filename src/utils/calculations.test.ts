@@ -11,6 +11,8 @@ import {
   registerSale,
   updateManualCashFlow,
   upsertAccount,
+  upsertContact,
+  deleteContact,
 } from '../store/engine';
 import {
   computeCategoryPerformance,
@@ -210,6 +212,33 @@ describe('Rhema Stock - Cálculos financieros y validaciones', () => {
     const updated = res.state.products.find((p) => p.id === 'PRD-001');
     expect(updated?.stockActual).toBe(200);
     expect(updated?.costoUnitarioNIO).toBe(18);
+  });
+
+  it('permite crear, editar y eliminar clientes y proveedores evitando duplicados', () => {
+    let state = createPaletasDemoState();
+    const createRes = upsertContact(state, {
+      tipo: 'Cliente',
+      nombre: 'Supermercado La Colonia',
+      telefono: '2250-0000',
+      activo: true,
+    });
+    expect(createRes.ok).toBe(true);
+    state = createRes.state;
+    const created = (state.contacts || []).find((c) => c.nombre === 'Supermercado La Colonia');
+    expect(created).toBeDefined();
+
+    // Evita duplicados por nombre
+    const dupRes = upsertContact(state, {
+      tipo: 'Cliente',
+      nombre: 'supermercado la colonia',
+      activo: true,
+    });
+    expect(dupRes.ok).toBe(false);
+
+    // Eliminar contacto
+    const delRes = deleteContact(state, created!.id);
+    expect(delRes.ok).toBe(true);
+    expect((delRes.state.contacts || []).some((c) => c.id === created!.id)).toBe(false);
   });
 });
 

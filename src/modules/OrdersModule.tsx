@@ -207,7 +207,31 @@ export const OrdersModule: React.FC<Props> = ({ state, applyAction }) => {
         <form onSubmit={handleCreateOrder} className="space-y-4 text-xs">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div className="sm:col-span-2">
-              <label className="block font-medium text-slate-700 mb-1">Cliente *</label>
+              <div className="flex items-center justify-between mb-1">
+                <label className="font-medium text-slate-700">Cliente *</label>
+                {(state.contacts || []).some((c) => c.activo && c.tipo !== 'Proveedor') && (
+                  <select
+                    value=""
+                    onChange={(e) => {
+                      const chosen = (state.contacts || []).find((c) => c.nombre === e.target.value);
+                      if (chosen) {
+                        setCliente(chosen.nombre);
+                        if (chosen.telefono) setTelefono(chosen.telefono);
+                      }
+                    }}
+                    className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] text-[#1E3A8A]"
+                  >
+                    <option value="">Elegir cliente guardado...</option>
+                    {(state.contacts || [])
+                      .filter((c) => c.activo && c.tipo !== 'Proveedor')
+                      .map((c) => (
+                        <option key={c.id} value={c.nombre}>
+                          {c.nombre}
+                        </option>
+                      ))}
+                  </select>
+                )}
+              </div>
               <input
                 required
                 value={cliente}

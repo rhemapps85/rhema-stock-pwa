@@ -314,10 +314,24 @@ export interface SyncQueueItem {
   retries: number;
 }
 
+export interface Contact {
+  id: string;
+  tipo: 'Cliente' | 'Proveedor' | 'Ambos';
+  nombre: string;
+  identificacion?: string;
+  telefono?: string;
+  correo?: string;
+  direccion?: string;
+  notas?: string;
+  activo: boolean;
+  creadoEn: string;
+}
+
 export interface AppState {
   config: BusinessConfig;
   categories: Category[];
   products: Product[];
+  contacts?: Contact[];
   movements: InventoryMovement[];
   accounts: AccountFund[];
   purchases: Purchase[];

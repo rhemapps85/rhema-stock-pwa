@@ -160,7 +160,27 @@ export const PurchasesModule: React.FC<Props> = ({ state, applyAction }) => {
         <form onSubmit={handleSubmit} className="space-y-4 text-xs">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div className="sm:col-span-2">
-              <label className="block font-medium text-slate-700 mb-1">Proveedor *</label>
+              <div className="flex items-center justify-between mb-1">
+                <label className="font-medium text-slate-700">Proveedor *</label>
+                {(state.contacts || []).some((c) => c.activo && c.tipo !== 'Cliente') && (
+                  <select
+                    value=""
+                    onChange={(e) => {
+                      if (e.target.value) setProveedor(e.target.value);
+                    }}
+                    className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] text-[#1E3A8A]"
+                  >
+                    <option value="">Elegir proveedor guardado...</option>
+                    {(state.contacts || [])
+                      .filter((c) => c.activo && c.tipo !== 'Cliente')
+                      .map((c) => (
+                        <option key={c.id} value={c.nombre}>
+                          {c.nombre}
+                        </option>
+                      ))}
+                  </select>
+                )}
+              </div>
               <input
                 required
                 value={proveedor}

@@ -285,7 +285,28 @@ export const SalesPosModule: React.FC<Props> = ({ state, applyAction }) => {
 
             <div className="space-y-3 border-t border-slate-100 pt-3 text-xs">
               <div>
-                <label className="block font-medium text-slate-700 mb-1">Cliente</label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="font-medium text-slate-700">Cliente</label>
+                  {(state.contacts || []).some((c) => c.activo && c.tipo !== 'Proveedor') && (
+                    <select
+                      value=""
+                      onChange={(e) => {
+                        if (e.target.value) setCliente(e.target.value);
+                      }}
+                      className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] text-[#1E3A8A]"
+                    >
+                      <option value="">Elegir cliente guardado...</option>
+                      <option value="Consumidor Final">Consumidor Final</option>
+                      {(state.contacts || [])
+                        .filter((c) => c.activo && c.tipo !== 'Proveedor')
+                        .map((c) => (
+                          <option key={c.id} value={c.nombre}>
+                            {c.nombre}
+                          </option>
+                        ))}
+                    </select>
+                  )}
+                </div>
                 <input
                   value={cliente}
                   onChange={(e) => setCliente(e.target.value)}

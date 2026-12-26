@@ -4,6 +4,7 @@ import type {
   AuditLogEntry,
   CashFlowEntry,
   Category,
+  Contact,
   CurrencyCode,
   InventoryMovement,
   MonthlyClose,
@@ -1465,4 +1466,88 @@ export function updateManualCashFlow(
 
   return { ok: true, state: nextState };
 }
+
+export function upsertContact(
+  state: AppState,
+  input: Omit<Contact, 'id' | 'creadoEn'> & { id?: string }
+): ActionResult {
+  if (state.config.rolActual === 'Solo lectura') {
+    return { ok: false, error: 'Permiso denegado: rol Solo lectura.', state };
+  }
+  const cleanName = input.nombre.trim();
+  if (!cleanName) {
+    return { ok: false, error: 'El nombre del cliente/proveedor es obligatorio.', state };
+  }
+
+  const list = state.contacts || [];
+  const duplicate = list.some(
+    (c) => c.nombre.toLowerCase() === cleanName.toLowerCase() && c.id !== input.id
+  );
+  if (duplicate) {
+    return { ok: false, error: `Ya existe un contacto registrado con el nombre "${cleanName}".`, state };
+  }
+
+  const existing = input.id ? list.find((c) => c.id === input.id) : undefined;
+  const prefix = input.tipo === 'Proveedor' ? 'PRV' : 'CLI';
+  const id = existing ? existing.id : generateNextDocNumber(prefix, list.map((c) => c.id));
+
+  const contact: Contact = {
+    id,
+    tipo: input.tipo,
+    nombre: cleanName,
+    identificacion: input.identificacion?.trim() || undefined,
+    telefono: input.telefono?.trim() || undefined,
+    correo: input.correo?.trim() || undefined,
+    direccion: input.direccion?.trim() || undefined,
+    notas: input.notas?.trim() || undefined,
+    activo: input.activo ?? true,
+    creadoEn: existing ? existing.creadoEn : new Date().toISOString(),
+  };
+
+  const contacts = existing
+    ? list.map((c) => (c.id === id ? contact : c))
+    : [contact, ...list];
+
+  const nextState: AppState = {
+    ...state,
+    contacts,
+    auditLog: appendAudit(
+      state,
+      'Clientes y Proveedores',
+      existing ? 'EDITAR_CONTACTO' : 'CREAR_CONTACTO',
+      id,
+      `${contact.tipo}: ${contact.nombre}`
+    ),
+    syncQueue: enqueueSync(state, 'contacts', contact),
+  };
+
+  return { ok: true, state: nextState };
+}
+
+export function deleteContact(state: AppState, contactId: string): ActionResult {
+  if (state.config.rolActual === 'Solo lectura') {
+    return { ok: false, error: 'Permiso denegado: rol Solo lectura.', state };
+  }
+  const list = state.contacts || [];
+  const target = list.find((c) => c.id === contactId);
+  if (!target) {
+    return { ok: false, error: 'Contacto no encontrado.', state };
+  }
+
+  const nextState: AppState = {
+    ...state,
+    contacts: list.filter((c) => c.id !== contactId),
+    auditLog: appendAudit(
+      state,
+      'Clientes y Proveedores',
+      'ELIMINAR_CONTACTO',
+      contactId,
+      `${target.tipo}: ${target.nombre}`
+    ),
+    syncQueue: enqueueSync(state, 'contacts', { deletedId: contactId }),
+  };
+
+  return { ok: true, state: nextState };
+}
+
 

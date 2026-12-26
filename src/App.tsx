@@ -13,12 +13,14 @@ import {
   Settings,
   ShoppingBag,
   ShoppingCart,
+  Users,
   Wallet,
   Wifi,
   WifiOff,
   X,
 } from 'lucide-react';
 import { CashFlowModule } from './modules/CashFlowModule';
+import { ContactsModule } from './modules/ContactsModule';
 import { DashboardModule } from './modules/DashboardModule';
 import { InventoryModule } from './modules/InventoryModule';
 import { OrdersModule } from './modules/OrdersModule';
@@ -39,6 +41,7 @@ const NAV_ITEMS = [
   { id: 'inventory', label: 'Catálogo e Inventario', icon: Boxes },
   { id: 'purchases', label: 'Compras', icon: ShoppingBag },
   { id: 'orders', label: 'Pedidos / Preventas', icon: ClipboardList },
+  { id: 'contacts', label: 'Clientes y Proveedores', icon: Users },
   { id: 'cashflow', label: 'Caja, Gastos e Ingresos', icon: Wallet },
   { id: 'cxc', label: 'Cuentas por Cobrar', icon: CreditCard },
   { id: 'cxp', label: 'Cuentas por Pagar', icon: Receipt },
@@ -325,6 +328,7 @@ export function App() {
           {activeTab === 'inventory' && <InventoryModule state={state} applyAction={applyAction} />}
           {activeTab === 'purchases' && <PurchasesModule state={state} applyAction={applyAction} />}
           {activeTab === 'orders' && <OrdersModule state={state} applyAction={applyAction} />}
+          {activeTab === 'contacts' && <ContactsModule state={state} applyAction={applyAction} />}
           {activeTab === 'cashflow' && <CashFlowModule state={state} applyAction={applyAction} />}
           {activeTab === 'cxc' && (
             <ReceivablesPayablesModule mode="cxc" state={state} applyAction={applyAction} />

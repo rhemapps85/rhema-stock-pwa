@@ -219,6 +219,43 @@ export function createPaletasDemoState(customName?: string): AppState {
         creadoEn: dPrev,
       },
     ],
+    contacts: [
+      {
+        id: 'CLI-0001',
+        tipo: 'Cliente',
+        nombre: 'Colegio San Agustín',
+        telefono: '2278-4510',
+        direccion: 'Managua, Nicaragua',
+        activo: true,
+        creadoEn: dPrev,
+      },
+      {
+        id: 'CLI-0002',
+        tipo: 'Cliente',
+        nombre: 'Cafetería El Mirador',
+        telefono: '8842-1920',
+        direccion: 'Carretera Sur km 9',
+        activo: true,
+        creadoEn: dPrev,
+      },
+      {
+        id: 'PRV-0003',
+        tipo: 'Proveedor',
+        nombre: 'Distribuidora Frutal S.A.',
+        identificacion: 'J0310000123456',
+        telefono: '2255-9012',
+        activo: true,
+        creadoEn: dPrev,
+      },
+      {
+        id: 'PRV-0004',
+        tipo: 'Proveedor',
+        nombre: 'Lácteos & Insumos del Norte',
+        telefono: '2713-3340',
+        activo: true,
+        creadoEn: dPrev,
+      },
+    ],
     accounts: [
       {
         id: 'CTA-001',

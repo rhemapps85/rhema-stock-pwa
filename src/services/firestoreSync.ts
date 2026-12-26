@@ -19,6 +19,7 @@ export const FIRESTORE_COLLECTIONS = [
   'config',
   'categories',
   'products',
+  'contacts',
   'movements',
   'accounts',
   'purchases',
@@ -148,7 +149,7 @@ export async function pushStateToFirestore(uid: string, state: AppState): Promis
 
   for (const key of FIRESTORE_COLLECTIONS) {
     const colRef = doc(db, 'workspaces', SHARED_WORKSPACE_ID, 'collections', key);
-    const value = state[key];
+    const value = state[key] ?? [];
     batch.set(colRef, {
       ownerUid,
       collectionName: key,
