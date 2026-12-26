@@ -1747,4 +1747,459 @@ export function deleteContact(state: AppState, contactId: string): ActionResult 
   return { ok: true, state: nextState };
 }
 
+function reverseSaleImpact(
+  state: AppState,
+  oldSale: Sale,
+  adminOverride = false
+): ActionResult {
+  const periodCheck = canWriteInPeriod(state, oldSale.fecha, adminOverride);
+  if (!periodCheck.allowed) return { ok: false, error: periodCheck.reason, state };
+
+  if (oldSale.metodoPago === 'Crédito') {
+    const cxc = state.receivables.find((r) => r.ventaId === oldSale.id);
+    if (cxc) {
+      const hasPayments =
+        state.receivablePayments.some((rp) => rp.cxcId === cxc.id) ||
+        cxc.estado !== 'Pendiente' ||
+        round2(cxc.saldoPendienteNIO) < round2(cxc.montoOriginalNIO - 0.01);
+      if (hasPayments) {
+        return {
+          ok: false,
+          error:
+            'Esta venta a crédito ya tiene abonos registrados en Cuentas por Cobrar. Anula los abonos primero.',
+          state,
+        };
+      }
+    }
+  }
+
+  let updatedProducts = [...state.products];
+  for (const l of oldSale.lineas) {
+    const idx = updatedProducts.findIndex((p) => p.id === l.productoId);
+    if (idx === -1) continue;
+    const prod = updatedProducts[idx];
+    updatedProducts[idx] = {
+      ...prod,
+      stockActual: prod.stockActual + l.cantidad,
+    };
+  }
+
+  let accounts = state.accounts;
+  if (oldSale.metodoPago !== 'Crédito' && oldSale.cuentaId) {
+    const acc = accounts.find((a) => a.id === oldSale.cuentaId);
+    if (acc) {
+      const revertAmount = acc.moneda === 'NIO' ? oldSale.totalNIO : oldSale.totalUSD;
+      accounts = accounts.map((a) =>
+        a.id === acc.id ? { ...a, saldoActual: round2(a.saldoActual - revertAmount) } : a
+      );
+    }
+  }
+
+  const nextState: AppState = {
+    ...state,
+    products: updatedProducts,
+    accounts,
+    movements: state.movements.filter(
+      (m) => !(m.referenciaTipo === 'Venta' && m.referenciaId === oldSale.id)
+    ),
+    cashFlow: state.cashFlow.filter(
+      (c) => !(c.referenciaTipo === 'Venta' && c.referenciaId === oldSale.id)
+    ),
+    receivables: state.receivables.filter((r) => r.ventaId !== oldSale.id),
+    sales: state.sales.filter((s) => s.id !== oldSale.id),
+  };
+
+  return { ok: true, state: nextState };
+}
+
+export function cancelSale(
+  state: AppState,
+  saleId: string,
+  adminOverride = false
+): ActionResult {
+  const oldSale = state.sales.find((s) => s.id === saleId);
+  if (!oldSale) return { ok: false, error: 'Venta no encontrada.', state };
+
+  const reversed = reverseSaleImpact(state, oldSale, adminOverride);
+  if (!reversed.ok) return reversed;
+
+  const nextState: AppState = {
+    ...reversed.state,
+    auditLog: appendAudit(
+      reversed.state,
+      'Ventas',
+      'ANULAR_VENTA',
+      oldSale.id,
+      `Anulada ${oldSale.numero} (${oldSale.cliente}) por C$ ${oldSale.totalNIO}`
+    ),
+    syncQueue: enqueueSync(reversed.state, 'sales', { cancelledId: oldSale.id }),
+  };
+
+  return { ok: true, state: nextState };
+}
+
+export function updateSale(
+  state: AppState,
+  saleId: string,
+  input: {
+    fecha?: string;
+    cliente: string;
+    metodoPago: PaymentMethod;
+    cuentaId?: string;
+    moneda: CurrencyCode;
+    descuentoNIO: number;
+    fechaVencimiento?: string;
+    notas?: string;
+    allowNegativeStockOverride?: boolean;
+    adminOverride?: boolean;
+    lineas: Array<{ productoId: string; cantidad: number; precioUnitarioNIO: number }>;
+  }
+): ActionResult {
+  const oldSale = state.sales.find((s) => s.id === saleId);
+  if (!oldSale) return { ok: false, error: 'Venta no encontrada.', state };
+
+  const reversed = reverseSaleImpact(state, oldSale, input.adminOverride);
+  if (!reversed.ok) return reversed;
+
+  const applied = registerSale(reversed.state, {
+    ...input,
+    fecha: input.fecha || oldSale.fecha,
+  });
+  if (!applied.ok) return applied;
+
+  const newCreated = applied.state.sales[0];
+  const updatedSale: Sale = {
+    ...newCreated,
+    id: oldSale.id,
+    numero: oldSale.numero,
+    pedidoOrigenId: oldSale.pedidoOrigenId,
+  };
+
+  const nextState: AppState = {
+    ...applied.state,
+    sales: [updatedSale, ...applied.state.sales.filter((s) => s.id !== newCreated.id)],
+    movements: applied.state.movements.map((m) =>
+      m.referenciaTipo === 'Venta' && m.referenciaId === newCreated.id
+        ? { ...m, referenciaId: oldSale.id }
+        : m
+    ),
+    cashFlow: applied.state.cashFlow.map((c) =>
+      c.referenciaTipo === 'Venta' && c.referenciaId === newCreated.id
+        ? {
+            ...c,
+            referenciaId: oldSale.id,
+            descripcion: `Venta ${oldSale.numero} - ${updatedSale.cliente}`,
+          }
+        : c
+    ),
+    receivables: applied.state.receivables.map((r) =>
+      r.ventaId === newCreated.id
+        ? { ...r, ventaId: oldSale.id, ventaNumero: oldSale.numero }
+        : r
+    ),
+    auditLog: appendAudit(
+      applied.state,
+      'Ventas',
+      'EDITAR_VENTA',
+      oldSale.id,
+      `Editada ${oldSale.numero} (${updatedSale.cliente}) por C$ ${updatedSale.totalNIO}`
+    ),
+    syncQueue: enqueueSync(applied.state, 'sales', updatedSale),
+  };
+
+  return { ok: true, state: nextState };
+}
+
+function reverseOrderImpact(state: AppState, oldOrder: Order): ActionResult {
+  if (state.config.rolActual === 'Solo lectura') {
+    return { ok: false, error: 'Permiso denegado: rol Solo lectura.', state };
+  }
+  if (oldOrder.ventaIdGenerada) {
+    return {
+      ok: false,
+      error: `Este pedido ya fue facturado (${oldOrder.ventaIdGenerada}) y no puede modificarse ni eliminarse.`,
+      state,
+    };
+  }
+
+  let products = state.products;
+  if (oldOrder.reservarStock && oldOrder.estado !== 'Cancelado') {
+    products = state.products.map((p) => {
+      const line = oldOrder.lineas.find((l) => l.productoId === p.id);
+      if (!line) return p;
+      return { ...p, stockReservado: Math.max(0, (p.stockReservado || 0) - line.cantidad) };
+    });
+  }
+
+  const nextState: AppState = {
+    ...state,
+    products,
+    movements: state.movements.filter(
+      (m) => !(m.referenciaTipo === 'Pedido' && m.referenciaId === oldOrder.id)
+    ),
+    orders: state.orders.filter((o) => o.id !== oldOrder.id),
+  };
+
+  return { ok: true, state: nextState };
+}
+
+export function deleteOrder(state: AppState, orderId: string): ActionResult {
+  const oldOrder = state.orders.find((o) => o.id === orderId);
+  if (!oldOrder) return { ok: false, error: 'Pedido no encontrado.', state };
+
+  const reversed = reverseOrderImpact(state, oldOrder);
+  if (!reversed.ok) return reversed;
+
+  const nextState: AppState = {
+    ...reversed.state,
+    auditLog: appendAudit(
+      reversed.state,
+      'Pedidos',
+      'ELIMINAR_PEDIDO',
+      oldOrder.id,
+      `Eliminado ${oldOrder.numero} (${oldOrder.cliente})`
+    ),
+    syncQueue: enqueueSync(reversed.state, 'orders', { deletedId: oldOrder.id }),
+  };
+
+  return { ok: true, state: nextState };
+}
+
+export function updateOrder(
+  state: AppState,
+  orderId: string,
+  input: {
+    fecha?: string;
+    fechaEntrega?: string;
+    cliente: string;
+    telefono?: string;
+    reservarStock: boolean;
+    descuentoNIO: number;
+    notas?: string;
+    lineas: Array<{ productoId: string; cantidad: number; precioUnitarioNIO: number }>;
+  }
+): ActionResult {
+  const oldOrder = state.orders.find((o) => o.id === orderId);
+  if (!oldOrder) return { ok: false, error: 'Pedido no encontrado.', state };
+
+  const reversed = reverseOrderImpact(state, oldOrder);
+  if (!reversed.ok) return reversed;
+
+  const applied = createOrder(reversed.state, {
+    ...input,
+    fecha: input.fecha || oldOrder.fecha,
+  });
+  if (!applied.ok) return applied;
+
+  const newCreated = applied.state.orders[0];
+  const updatedOrder: Order = {
+    ...newCreated,
+    id: oldOrder.id,
+    numero: oldOrder.numero,
+    estado: oldOrder.estado,
+  };
+
+  const nextState: AppState = {
+    ...applied.state,
+    orders: [updatedOrder, ...applied.state.orders.filter((o) => o.id !== newCreated.id)],
+    movements: applied.state.movements.map((m) =>
+      m.referenciaTipo === 'Pedido' && m.referenciaId === newCreated.id
+        ? { ...m, referenciaId: oldOrder.id }
+        : m
+    ),
+    auditLog: appendAudit(
+      applied.state,
+      'Pedidos',
+      'EDITAR_PEDIDO',
+      oldOrder.id,
+      `Editado ${oldOrder.numero} (${updatedOrder.cliente})`
+    ),
+    syncQueue: enqueueSync(applied.state, 'orders', updatedOrder),
+  };
+
+  return { ok: true, state: nextState };
+}
+
+export function deleteManualCashFlow(
+  state: AppState,
+  entryId: string,
+  adminOverride = false
+): ActionResult {
+  const oldEntry = state.cashFlow.find((c) => c.id === entryId);
+  if (!oldEntry) return { ok: false, error: 'Movimiento no encontrado.', state };
+
+  const periodCheck = canWriteInPeriod(state, oldEntry.fecha, adminOverride);
+  if (!periodCheck.allowed) return { ok: false, error: periodCheck.reason, state };
+
+  if (
+    oldEntry.referenciaTipo &&
+    oldEntry.referenciaTipo !== 'Manual' &&
+    oldEntry.referenciaTipo !== 'Transferencia'
+  ) {
+    return {
+      ok: false,
+      error: `Este movimiento proviene de ${oldEntry.referenciaTipo} (${oldEntry.referenciaId || ''}). Anúlalo desde su módulo correspondiente.`,
+      state,
+    };
+  }
+
+  let accounts = state.accounts;
+  if (oldEntry.tipo === 'INGRESO' && oldEntry.cuentaDestinoId) {
+    accounts = accounts.map((a) => {
+      if (a.id !== oldEntry.cuentaDestinoId) return a;
+      const delta = a.moneda === 'NIO' ? oldEntry.montoNIO : oldEntry.montoUSD;
+      return { ...a, saldoActual: round2(a.saldoActual - delta) };
+    });
+  } else if (oldEntry.tipo === 'EGRESO' && oldEntry.cuentaOrigenId) {
+    accounts = accounts.map((a) => {
+      if (a.id !== oldEntry.cuentaOrigenId) return a;
+      const delta = a.moneda === 'NIO' ? oldEntry.montoNIO : oldEntry.montoUSD;
+      return { ...a, saldoActual: round2(a.saldoActual + delta) };
+    });
+  } else if (oldEntry.tipo === 'TRANSFERENCIA') {
+    const origin = accounts.find((a) => a.id === oldEntry.cuentaOrigenId);
+    const dest = accounts.find((a) => a.id === oldEntry.cuentaDestinoId);
+    if (origin && dest) {
+      const destDelta =
+        origin.moneda === dest.moneda
+          ? oldEntry.montoOriginal
+          : origin.moneda === 'USD' && dest.moneda === 'NIO'
+            ? round2(oldEntry.montoOriginal * oldEntry.tasaCambio)
+            : round2(oldEntry.montoOriginal / oldEntry.tasaCambio);
+      accounts = accounts.map((a) => {
+        if (a.id === origin.id) return { ...a, saldoActual: round2(a.saldoActual + oldEntry.montoOriginal) };
+        if (a.id === dest.id) return { ...a, saldoActual: round2(a.saldoActual - destDelta) };
+        return a;
+      });
+    }
+  }
+
+  const nextState: AppState = {
+    ...state,
+    accounts,
+    cashFlow: state.cashFlow.filter((c) => c.id !== oldEntry.id),
+    auditLog: appendAudit(
+      state,
+      'Caja y Gastos',
+      'ANULAR_MOVIMIENTO_CAJA',
+      oldEntry.id,
+      `Anulado ${oldEntry.rubro}: ${oldEntry.descripcion} (C$ ${oldEntry.montoNIO})`
+    ),
+    syncQueue: enqueueSync(state, 'cashFlow', { deletedId: oldEntry.id }),
+  };
+
+  return { ok: true, state: nextState };
+}
+
+export function cancelReceivablePayment(
+  state: AppState,
+  paymentId: string,
+  adminOverride = false
+): ActionResult {
+  const payment = state.receivablePayments.find((p) => p.id === paymentId);
+  if (!payment) return { ok: false, error: 'Abono no encontrado.', state };
+
+  const periodCheck = canWriteInPeriod(state, payment.fecha, adminOverride);
+  if (!periodCheck.allowed) return { ok: false, error: periodCheck.reason, state };
+
+  const rec = state.receivables.find((r) => r.id === payment.cxcId);
+  if (!rec) return { ok: false, error: 'Cuenta por cobrar asociada no encontrada.', state };
+
+  const restoredBalance = Math.min(
+    rec.montoOriginalNIO,
+    round2(rec.saldoPendienteNIO + payment.montoNIO)
+  );
+  const restoredStatus: Receivable['estado'] =
+    restoredBalance >= round2(rec.montoOriginalNIO - 0.01) ? 'Pendiente' : 'Parcial';
+
+  const accounts = state.accounts.map((a) => {
+    if (a.id !== payment.cuentaId) return a;
+    const delta = a.moneda === 'NIO' ? payment.montoNIO : payment.montoUSD;
+    return { ...a, saldoActual: round2(a.saldoActual - delta) };
+  });
+
+  const nextState: AppState = {
+    ...state,
+    accounts,
+    receivablePayments: state.receivablePayments.filter((p) => p.id !== payment.id),
+    receivables: state.receivables.map((r) =>
+      r.id === rec.id
+        ? { ...r, saldoPendienteNIO: restoredBalance, estado: restoredStatus }
+        : r
+    ),
+    sales: state.sales.map((s) =>
+      s.id === rec.ventaId ? { ...s, estadoPago: restoredStatus } : s
+    ),
+    cashFlow: state.cashFlow.filter(
+      (c) => !(c.referenciaTipo === 'Pago_CxC' && c.referenciaId === payment.id)
+    ),
+    auditLog: appendAudit(
+      state,
+      'Cuentas por Cobrar',
+      'ANULAR_ABONO_CXC',
+      payment.id,
+      `Anulado abono ${payment.id} de ${rec.cliente} (C$ ${payment.montoNIO})`
+    ),
+    syncQueue: enqueueSync(state, 'receivablePayments', { cancelledId: payment.id }),
+  };
+
+  return { ok: true, state: nextState };
+}
+
+export function cancelPayablePayment(
+  state: AppState,
+  paymentId: string,
+  adminOverride = false
+): ActionResult {
+  const payment = state.payablePayments.find((p) => p.id === paymentId);
+  if (!payment) return { ok: false, error: 'Pago no encontrado.', state };
+
+  const periodCheck = canWriteInPeriod(state, payment.fecha, adminOverride);
+  if (!periodCheck.allowed) return { ok: false, error: periodCheck.reason, state };
+
+  const pay = state.payables.find((p) => p.id === payment.cxpId);
+  if (!pay) return { ok: false, error: 'Cuenta por pagar asociada no encontrada.', state };
+
+  const restoredBalance = Math.min(
+    pay.montoOriginalNIO,
+    round2(pay.saldoPendienteNIO + payment.montoNIO)
+  );
+  const restoredStatus: Payable['estado'] =
+    restoredBalance >= round2(pay.montoOriginalNIO - 0.01) ? 'Pendiente' : 'Parcial';
+
+  const accounts = state.accounts.map((a) => {
+    if (a.id !== payment.cuentaId) return a;
+    const delta = a.moneda === 'NIO' ? payment.montoNIO : payment.montoUSD;
+    return { ...a, saldoActual: round2(a.saldoActual + delta) };
+  });
+
+  const nextState: AppState = {
+    ...state,
+    accounts,
+    payablePayments: state.payablePayments.filter((p) => p.id !== payment.id),
+    payables: state.payables.map((p) =>
+      p.id === pay.id
+        ? { ...p, saldoPendienteNIO: restoredBalance, estado: restoredStatus }
+        : p
+    ),
+    purchases: state.purchases.map((c) =>
+      c.id === pay.compraId ? { ...c, estadoPago: restoredStatus } : c
+    ),
+    cashFlow: state.cashFlow.filter(
+      (c) => !(c.referenciaTipo === 'Pago_CxP' && c.referenciaId === payment.id)
+    ),
+    auditLog: appendAudit(
+      state,
+      'Cuentas por Pagar',
+      'ANULAR_PAGO_CXP',
+      payment.id,
+      `Anulado pago ${payment.id} a ${pay.proveedor} (C$ ${payment.montoNIO})`
+    ),
+    syncQueue: enqueueSync(state, 'payablePayments', { cancelledId: payment.id }),
+  };
+
+  return { ok: true, state: nextState };
+}
+
+
 

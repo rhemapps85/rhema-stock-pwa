@@ -1,7 +1,12 @@
 import React, { useState } from 'react';
-import { DollarSign } from 'lucide-react';
+import { DollarSign, Trash2 } from 'lucide-react';
 import { Modal } from '../components/ui/Modal';
-import { registerPayablePayment, registerReceivablePayment } from '../store/engine';
+import {
+  cancelPayablePayment,
+  cancelReceivablePayment,
+  registerPayablePayment,
+  registerReceivablePayment,
+} from '../store/engine';
 import type { ActionResult } from '../store/engine';
 import type { AppState, CurrencyCode, Payable, Receivable } from '../types/domain';
 import { isPayableOverdue, isReceivableOverdue } from '../utils/analytics';
@@ -172,7 +177,8 @@ export const ReceivablesPayablesModule: React.FC<Props> = ({ mode, state, applyA
                 <th className="py-2 px-3">Fecha</th>
                 <th className="py-2 px-3">Documento</th>
                 <th className="py-2 px-3">Referencia</th>
-                <th className="py-2 pl-3 text-right">Monto</th>
+                <th className="py-2 px-3 text-right">Monto</th>
+                <th className="py-2 pl-3 text-right">Acción</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -184,8 +190,32 @@ export const ReceivablesPayablesModule: React.FC<Props> = ({ mode, state, applyA
                     {'cxcId' in p ? p.cxcId : p.cxpId}
                   </td>
                   <td className="py-2 px-3 text-slate-500">{p.referencia || '—'}</td>
-                  <td className="py-2 pl-3 text-right font-semibold text-slate-900">
+                  <td className="py-2 px-3 text-right font-semibold text-slate-900">
                     {formatMoney(p.montoNIO, cur, rate)}
+                  </td>
+                  <td className="py-2 pl-3 text-right">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (
+                          window.confirm(
+                            `¿Anular el ${isCxC ? 'abono' : 'pago'} ${p.id}? Se restaurará el saldo pendiente y se revertirá la caja.`
+                          )
+                        ) {
+                          applyAction(
+                            (prev) =>
+                              isCxC
+                                ? cancelReceivablePayment(prev, p.id)
+                                : cancelPayablePayment(prev, p.id),
+                            `${isCxC ? 'Abono' : 'Pago'} ${p.id} anulado.`
+                          );
+                        }
+                      }}
+                      className="rounded-md p-1.5 text-rose-500 hover:bg-rose-50"
+                      title={isCxC ? 'Anular abono' : 'Anular pago'}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
                   </td>
                 </tr>
               ))}

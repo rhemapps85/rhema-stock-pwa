@@ -1,8 +1,8 @@
 import React, { useMemo, useState } from 'react';
-import { CheckCircle2, Minus, Plus, Search, ShoppingCart, Trash2 } from 'lucide-react';
-import { registerSale } from '../store/engine';
+import { CheckCircle2, Edit2, Minus, Plus, Search, ShoppingCart, Trash2, X } from 'lucide-react';
+import { cancelSale, registerSale, updateSale } from '../store/engine';
 import type { ActionResult } from '../store/engine';
-import type { AppState, CurrencyCode, PaymentMethod } from '../types/domain';
+import type { AppState, CurrencyCode, PaymentMethod, Sale } from '../types/domain';
 import {
   formatDateTimeNI,
   formatMoney,
@@ -23,6 +23,7 @@ interface CartLine {
 }
 
 export const SalesPosModule: React.FC<Props> = ({ state, applyAction }) => {
+  const [editingSale, setEditingSale] = useState<Sale | null>(null);
   const [catTab, setCatTab] = useState<string>('ALL');
   const [search, setSearch] = useState('');
   const [cart, setCart] = useState<CartLine[]>([]);
@@ -84,33 +85,60 @@ export const SalesPosModule: React.FC<Props> = ({ state, applyAction }) => {
   );
   const totalNIO = Math.max(0, round2(subtotalNIO - (descuentoNIO || 0)));
 
+  const resetCart = () => {
+    setEditingSale(null);
+    setCart([]);
+    setDescuentoNIO(0);
+    setCliente('Consumidor Final');
+    setAllowNegativeOverride(false);
+  };
+
+  const openEditSale = (s: Sale) => {
+    setEditingSale(s);
+    setCliente(s.cliente);
+    setMetodoPago(s.metodoPago);
+    setCuentaId(s.cuentaId || state.accounts[0]?.id || '');
+    setMoneda(s.moneda);
+    setDescuentoNIO(s.descuentoNIO || 0);
+    setCart(
+      s.lineas.map((l) => ({
+        productoId: l.productoId,
+        nombre: l.productoNombre,
+        precioUnitarioNIO: l.precioUnitarioNIO,
+        cantidad: l.cantidad,
+      }))
+    );
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const handleCheckout = (e: React.FormEvent) => {
     e.preventDefault();
-    const ok = applyAction(
-      (prev) =>
-        registerSale(prev, {
-          fecha: new Date().toISOString(),
-          cliente,
-          metodoPago,
-          cuentaId: metodoPago === 'Crédito' ? undefined : cuentaId,
-          moneda,
-          descuentoNIO,
-          fechaVencimiento: metodoPago === 'Crédito' ? fechaVencimiento : undefined,
-          allowNegativeStockOverride: allowNegativeOverride,
-          lineas: cart.map((c) => ({
-            productoId: c.productoId,
-            cantidad: c.cantidad,
-            precioUnitarioNIO: c.precioUnitarioNIO,
-          })),
-        }),
-      'Venta registrada correctamente.'
-    );
-    if (ok) {
-      setCart([]);
-      setDescuentoNIO(0);
-      setCliente('Consumidor Final');
-      setAllowNegativeOverride(false);
-    }
+    const payload = {
+      fecha: editingSale ? editingSale.fecha : new Date().toISOString(),
+      cliente,
+      metodoPago,
+      cuentaId: metodoPago === 'Crédito' ? undefined : cuentaId,
+      moneda,
+      descuentoNIO,
+      fechaVencimiento: metodoPago === 'Crédito' ? fechaVencimiento : undefined,
+      allowNegativeStockOverride: allowNegativeOverride,
+      lineas: cart.map((c) => ({
+        productoId: c.productoId,
+        cantidad: c.cantidad,
+        precioUnitarioNIO: c.precioUnitarioNIO,
+      })),
+    };
+
+    const ok = editingSale
+      ? applyAction(
+          (prev) => updateSale(prev, editingSale.id, payload),
+          `Venta ${editingSale.numero} actualizada.`
+        )
+      : applyAction(
+          (prev) => registerSale(prev, payload),
+          'Venta registrada correctamente.'
+        );
+    if (ok) resetCart();
   };
 
   return (
@@ -228,11 +256,24 @@ export const SalesPosModule: React.FC<Props> = ({ state, applyAction }) => {
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2">
                 <ShoppingCart className="h-4 w-4 text-[#1E3A8A]" />
-                <h3 className="text-sm font-semibold text-slate-900">Carrito de Venta</h3>
+                <h3 className="text-sm font-semibold text-slate-900">
+                  {editingSale ? `Editando ${editingSale.numero}` : 'Carrito de Venta'}
+                </h3>
               </div>
-              <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-700">
-                {cart.reduce((a, b) => a + b.cantidad, 0)} ítems
-              </span>
+              <div className="flex items-center gap-2">
+                {editingSale && (
+                  <button
+                    type="button"
+                    onClick={resetCart}
+                    className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800 hover:bg-amber-100"
+                  >
+                    <X className="h-3 w-3" /> Cancelar edición
+                  </button>
+                )}
+                <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-700">
+                  {cart.reduce((a, b) => a + b.cantidad, 0)} ítems
+                </span>
+              </div>
             </div>
 
             {cart.length === 0 ? (
@@ -413,7 +454,8 @@ export const SalesPosModule: React.FC<Props> = ({ state, applyAction }) => {
               disabled={cart.length === 0}
               className="mt-2 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#1E3A8A] py-2.5 text-xs font-semibold text-white hover:bg-[#0F172A] disabled:opacity-40 transition-colors"
             >
-              <CheckCircle2 className="h-4 w-4" /> Confirmar Venta
+              <CheckCircle2 className="h-4 w-4" />{' '}
+              {editingSale ? `Guardar Cambios (${editingSale.numero})` : 'Confirmar Venta'}
             </button>
           </div>
         </form>
@@ -431,7 +473,8 @@ export const SalesPosModule: React.FC<Props> = ({ state, applyAction }) => {
                 <th className="py-2.5 px-3">Cliente</th>
                 <th className="py-2.5 px-3">Método</th>
                 <th className="py-2.5 px-3">Estado Pago</th>
-                <th className="py-2.5 pl-3 text-right">Total</th>
+                <th className="py-2.5 px-3 text-right">Total</th>
+                <th className="py-2.5 pl-3 text-right">Acciones</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -454,8 +497,40 @@ export const SalesPosModule: React.FC<Props> = ({ state, applyAction }) => {
                       {s.estadoPago}
                     </span>
                   </td>
-                  <td className="py-2.5 pl-3 text-right font-semibold text-slate-900">
+                  <td className="py-2.5 px-3 text-right font-semibold text-slate-900">
                     {formatMoney(s.totalNIO, cur, rate)}
+                  </td>
+                  <td className="py-2.5 pl-3 text-right">
+                    <div className="inline-flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => openEditSale(s)}
+                        className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
+                        title="Editar venta"
+                      >
+                        <Edit2 className="h-3 w-3" /> Editar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (
+                            window.confirm(
+                              `¿Anular la venta ${s.numero}? Se devolverá el stock y se revertirá el movimiento de caja/CxC.`
+                            )
+                          ) {
+                            applyAction(
+                              (prev) => cancelSale(prev, s.id),
+                              `Venta ${s.numero} anulada.`
+                            );
+                            if (editingSale?.id === s.id) resetCart();
+                          }
+                        }}
+                        className="rounded-md p-1.5 text-rose-500 hover:bg-rose-50"
+                        title="Anular venta"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}

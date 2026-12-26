@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { ArrowLeftRight, Edit2, Landmark, Lock, Plus, Unlock } from 'lucide-react';
+import { ArrowLeftRight, Edit2, Landmark, Lock, Plus, Trash2, Unlock } from 'lucide-react';
 import { Modal } from '../components/ui/Modal';
 import {
   closeMonth,
+  deleteManualCashFlow,
   registerAccountTransfer,
   registerManualCashFlow,
   toggleMonthlyCloseLock,
@@ -348,15 +349,38 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction }) => {
                       {formatMoney(c.montoNIO, cur, rate)}
                     </td>
                     <td className="py-2.5 px-4 text-right">
-                      {isManual ? (
-                        <button
-                          type="button"
-                          onClick={() => openEditFlow(c)}
-                          className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
-                          title="Editar movimiento manual"
-                        >
-                          <Edit2 className="h-3 w-3" /> Editar
-                        </button>
+                      {isManual || c.referenciaTipo === 'Transferencia' ? (
+                        <div className="inline-flex items-center gap-1">
+                          {isManual && (
+                            <button
+                              type="button"
+                              onClick={() => openEditFlow(c)}
+                              className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
+                              title="Editar movimiento manual"
+                            >
+                              <Edit2 className="h-3 w-3" /> Editar
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (
+                                window.confirm(
+                                  `¿Anular el movimiento "${c.descripcion}"? Se revertirá su impacto en la(s) cuenta(s).`
+                                )
+                              ) {
+                                applyAction(
+                                  (prev) => deleteManualCashFlow(prev, c.id),
+                                  'Movimiento anulado y saldo revertido.'
+                                );
+                              }
+                            }}
+                            className="rounded-md p-1.5 text-rose-500 hover:bg-rose-50"
+                            title="Anular movimiento"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
                       ) : (
                         <span
                           className="text-[10px] text-slate-400"

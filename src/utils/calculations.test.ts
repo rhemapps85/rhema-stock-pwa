@@ -15,6 +15,13 @@ import {
   deleteContact,
   updatePurchase,
   cancelPurchase,
+  updateSale,
+  cancelSale,
+  updateOrder,
+  deleteOrder,
+  deleteManualCashFlow,
+  cancelReceivablePayment,
+  cancelPayablePayment,
 } from '../store/engine';
 import {
   computeCategoryPerformance,
@@ -314,6 +321,71 @@ describe('Rhema Stock - Cálculos financieros y validaciones', () => {
     const blockedCancel = cancelPurchase(cancelRes.state, 'CMP-1001');
     expect(blockedCancel.ok).toBe(false);
     expect(blockedCancel.error).toContain('vendido');
+  });
+
+  it('permite editar/anular ventas, pedidos, movimientos de caja y abonos CxC/CxP revirtiendo saldos', () => {
+    let state = createPaletasDemoState();
+
+    // 1. Editar venta VTA-1001 (de 40 PRD-001 a 20 PRD-001) -> devuelve 20 u. al stock y C$ 600 de caja
+    const stockAntes = state.products.find((p) => p.id === 'PRD-001')!.stockActual;
+    const cajaAntes = state.accounts.find((a) => a.id === 'CTA-001')!.saldoActual;
+    const editSaleRes = updateSale(state, 'VTA-1001', {
+      cliente: 'Consumidor Final',
+      metodoPago: 'Efectivo',
+      cuentaId: 'CTA-001',
+      moneda: 'NIO',
+      descuentoNIO: 0,
+      lineas: [
+        { productoId: 'PRD-001', cantidad: 20, precioUnitarioNIO: 30 },
+        { productoId: 'PRD-003', cantidad: 30, precioUnitarioNIO: 45 },
+      ],
+    });
+    expect(editSaleRes.ok).toBe(true);
+    state = editSaleRes.state;
+    expect(state.products.find((p) => p.id === 'PRD-001')?.stockActual).toBe(stockAntes + 20);
+    expect(state.accounts.find((a) => a.id === 'CTA-001')?.saldoActual).toBe(cajaAntes - 600);
+
+    // 2. Anular venta a crédito VTA-1002 con abono PCXC-0001 -> debe bloquear primero, luego permitir al anular abono
+    const blockedSaleCancel = cancelSale(state, 'VTA-1002');
+    expect(blockedSaleCancel.ok).toBe(false);
+    expect(blockedSaleCancel.error).toContain('abonos registrados');
+
+    const cancelRecPay = cancelReceivablePayment(state, 'PCXC-0001');
+    expect(cancelRecPay.ok).toBe(true);
+    state = cancelRecPay.state;
+    expect(state.receivables.find((r) => r.id === 'CXC-0001')?.saldoPendienteNIO).toBe(2600);
+
+    const cancelSaleRes = cancelSale(state, 'VTA-1002');
+    expect(cancelSaleRes.ok).toBe(true);
+    state = cancelSaleRes.state;
+    expect(state.sales.some((s) => s.id === 'VTA-1002')).toBe(false);
+
+    // 3. Editar y eliminar pedido PED-1001 (con reserva de stock)
+    const editOrderRes = updateOrder(state, 'PED-1001', {
+      cliente: 'Cafetería Editada',
+      reservarStock: true,
+      descuentoNIO: 0,
+      lineas: [{ productoId: 'PRD-001', cantidad: 5, precioUnitarioNIO: 30 }],
+    });
+    expect(editOrderRes.ok).toBe(true);
+    state = editOrderRes.state;
+    expect(state.products.find((p) => p.id === 'PRD-001')?.stockReservado).toBe(5);
+
+    const delOrderRes = deleteOrder(state, 'PED-1001');
+    expect(delOrderRes.ok).toBe(true);
+    state = delOrderRes.state;
+    expect(state.products.find((p) => p.id === 'PRD-001')?.stockReservado).toBe(0);
+
+    // 4. Anular gasto manual FLJ-0004 (1450 en CTA-001) y pago CxP PCXP-0001 (1500 en CTA-001)
+    const cajaAntesAnular = state.accounts.find((a) => a.id === 'CTA-001')!.saldoActual;
+    const delCashRes = deleteManualCashFlow(state, 'FLJ-0004');
+    expect(delCashRes.ok).toBe(true);
+    state = delCashRes.state;
+    expect(state.accounts.find((a) => a.id === 'CTA-001')?.saldoActual).toBe(cajaAntesAnular + 1450);
+
+    const cancelPayRes = cancelPayablePayment(state, 'PCXP-0001');
+    expect(cancelPayRes.ok).toBe(true);
+    expect(cancelPayRes.state.payables.find((p) => p.id === 'CXP-0001')?.saldoPendienteNIO).toBe(3820);
   });
 });
 

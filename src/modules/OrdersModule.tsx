@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { ArrowRightCircle, Plus, Trash2 } from 'lucide-react';
+import { ArrowRightCircle, Edit2, Plus, Trash2 } from 'lucide-react';
 import { Modal } from '../components/ui/Modal';
-import { createOrder, registerSale, updateOrderStatus } from '../store/engine';
+import { createOrder, deleteOrder, registerSale, updateOrder, updateOrderStatus } from '../store/engine';
 import type { ActionResult } from '../store/engine';
 import type { AppState, Order, OrderStatus, PaymentMethod } from '../types/domain';
 import { formatDateNI, formatMoney } from '../utils/formatters';
@@ -21,6 +21,7 @@ const ORDER_STATUSES: OrderStatus[] = [
 
 export const OrdersModule: React.FC<Props> = ({ state, applyAction }) => {
   const [modalOpen, setModalOpen] = useState(false);
+  const [editingOrder, setEditingOrder] = useState<Order | null>(null);
   const [convertOrder, setConvertOrder] = useState<Order | null>(null);
   const [metodoPago, setMetodoPago] = useState<PaymentMethod>('Efectivo');
   const [cuentaId, setCuentaId] = useState(state.accounts[0]?.id || '');
@@ -53,27 +54,59 @@ export const OrdersModule: React.FC<Props> = ({ state, applyAction }) => {
     setQty(1);
   };
 
+  const openNewOrder = () => {
+    setEditingOrder(null);
+    setCliente('');
+    setTelefono('');
+    setFechaEntrega('');
+    setReservarStock(true);
+    setLines([]);
+    setModalOpen(true);
+  };
+
+  const openEditOrder = (o: Order) => {
+    setEditingOrder(o);
+    setCliente(o.cliente);
+    setTelefono(o.telefono || '');
+    setFechaEntrega(o.fechaEntrega || '');
+    setReservarStock(o.reservarStock);
+    setLines(
+      o.lineas.map((l) => ({
+        productoId: l.productoId,
+        nombre: l.productoNombre,
+        cantidad: l.cantidad,
+        precioUnitarioNIO: l.precioUnitarioNIO,
+      }))
+    );
+    setModalOpen(true);
+  };
+
   const handleCreateOrder = (e: React.FormEvent) => {
     e.preventDefault();
-    const ok = applyAction(
-      (prev) =>
-        createOrder(prev, {
-          fecha: new Date().toISOString(),
-          fechaEntrega: fechaEntrega || undefined,
-          cliente,
-          telefono,
-          reservarStock,
-          descuentoNIO: 0,
-          lineas: lines.map((l) => ({
-            productoId: l.productoId,
-            cantidad: l.cantidad,
-            precioUnitarioNIO: l.precioUnitarioNIO,
-          })),
-        }),
-      'Pedido registrado correctamente.'
-    );
+    const payload = {
+      fecha: editingOrder ? editingOrder.fecha : new Date().toISOString(),
+      fechaEntrega: fechaEntrega || undefined,
+      cliente,
+      telefono,
+      reservarStock,
+      descuentoNIO: editingOrder ? editingOrder.descuentoNIO : 0,
+      lineas: lines.map((l) => ({
+        productoId: l.productoId,
+        cantidad: l.cantidad,
+        precioUnitarioNIO: l.precioUnitarioNIO,
+      })),
+    };
+
+    const ok = editingOrder
+      ? applyAction(
+          (prev) => updateOrder(prev, editingOrder.id, payload),
+          `Pedido ${editingOrder.numero} actualizado.`
+        )
+      : applyAction((prev) => createOrder(prev, payload), 'Pedido registrado correctamente.');
+
     if (ok) {
       setModalOpen(false);
+      setEditingOrder(null);
       setCliente('');
       setTelefono('');
       setLines([]);
@@ -115,7 +148,7 @@ export const OrdersModule: React.FC<Props> = ({ state, applyAction }) => {
         </div>
         <button
           type="button"
-          onClick={() => setModalOpen(true)}
+          onClick={openNewOrder}
           className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E3A8A] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#0F172A]"
         >
           <Plus className="h-4 w-4" /> Nuevo Pedido
@@ -179,16 +212,38 @@ export const OrdersModule: React.FC<Props> = ({ state, applyAction }) => {
                       <span className="text-[11px] font-semibold text-emerald-700">
                         Facturado ({o.ventaIdGenerada})
                       </span>
-                    ) : o.estado !== 'Cancelado' ? (
-                      <button
-                        type="button"
-                        onClick={() => setConvertOrder(o)}
-                        className="inline-flex items-center gap-1 rounded-md bg-[#1E3A8A] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#0F172A]"
-                      >
-                        <ArrowRightCircle className="h-3.5 w-3.5" /> Convertir a Venta
-                      </button>
                     ) : (
-                      <span className="text-[11px] text-slate-400">Cancelado</span>
+                      <div className="inline-flex items-center gap-1">
+                        {o.estado !== 'Cancelado' && (
+                          <button
+                            type="button"
+                            onClick={() => setConvertOrder(o)}
+                            className="inline-flex items-center gap-1 rounded-md bg-[#1E3A8A] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#0F172A]"
+                          >
+                            <ArrowRightCircle className="h-3.5 w-3.5" /> Facturar
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => openEditOrder(o)}
+                          className="rounded-md border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-100"
+                          title="Editar pedido"
+                        >
+                          <Edit2 className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (window.confirm(`¿Eliminar el pedido ${o.numero}? Se liberará cualquier stock reservado.`)) {
+                              applyAction((prev) => deleteOrder(prev, o.id), `Pedido ${o.numero} eliminado.`);
+                            }
+                          }}
+                          className="rounded-md p-1.5 text-rose-500 hover:bg-rose-50"
+                          title="Eliminar pedido"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     )}
                   </td>
                 </tr>
@@ -198,11 +253,14 @@ export const OrdersModule: React.FC<Props> = ({ state, applyAction }) => {
         </div>
       </div>
 
-      {/* New Order Modal */}
+      {/* New / Edit Order Modal */}
       <Modal
         open={modalOpen}
-        onClose={() => setModalOpen(false)}
-        title="Nuevo Pedido / Preventa"
+        onClose={() => {
+          setModalOpen(false);
+          setEditingOrder(null);
+        }}
+        title={editingOrder ? `Editar Pedido ${editingOrder.numero}` : 'Nuevo Pedido / Preventa'}
       >
         <form onSubmit={handleCreateOrder} className="space-y-4 text-xs">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
