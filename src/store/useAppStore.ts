@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { createBlankBusinessState, createPaletasDemoState } from '../data/demoPreset';
 import { fetchFromGoogleSheets, syncWithGoogleSheets } from '../services/sheetsSync';
 import type { AppState, BusinessConfig } from '../types/domain';
@@ -140,6 +140,7 @@ export function useAppStore() {
         config: {
           ...prev.config,
           ...(res.data?.config || {}),
+          appsScriptUrl: prev.config.appsScriptUrl,
           ultimaSincronizacion: new Date().toISOString(),
         },
         syncQueue: [],
@@ -149,6 +150,19 @@ export function useAppStore() {
       showToast('error', res.message);
     }
   }, [state.config.appsScriptUrl, showToast]);
+
+  const didInitialPullRef = useRef(false);
+  useEffect(() => {
+    if (
+      !didInitialPullRef.current &&
+      isOnline &&
+      state.config.appsScriptUrl &&
+      state.syncQueue.length === 0
+    ) {
+      didInitialPullRef.current = true;
+      void pullFromSheets();
+    }
+  }, [isOnline, state.config.appsScriptUrl, state.syncQueue.length, pullFromSheets]);
 
   // Auto-flush pending queue when coming back online
   useEffect(() => {

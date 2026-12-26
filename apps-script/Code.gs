@@ -23,10 +23,6 @@ var SHEET_SCHEMAS = {
   Auditoria: ['id', 'fecha', 'usuario', 'rol', 'modulo', 'accion', 'entidadId', 'detalle']
 };
 
-/**
- * Ejecuta esta función manualmente una vez desde el editor de Apps Script
- * para crear todas las pestañas y encabezados.
- */
 function setupSheets() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   Object.keys(SHEET_SCHEMAS).forEach(function (sheetName) {
@@ -51,11 +47,61 @@ function doGet(e) {
   }
   if (action === 'GET_STATE') {
     var ss = SpreadsheetApp.getActiveSpreadsheet();
+
+    // Reconstruir Compras con sus lineas
+    var compras = readObjects(ss, 'Compras');
+    var detCompras = readObjects(ss, 'Detalle_Compras');
+    var detComprasMap = {};
+    detCompras.forEach(function (l) {
+      if (!detComprasMap[l.compraId]) detComprasMap[l.compraId] = [];
+      detComprasMap[l.compraId].push(l);
+    });
+    compras.forEach(function (c) {
+      c.lineas = detComprasMap[c.id] || [];
+    });
+
+    // Reconstruir Ventas con sus lineas
+    var ventas = readObjects(ss, 'Ventas');
+    var detVentas = readObjects(ss, 'Detalle_Ventas');
+    var detVentasMap = {};
+    detVentas.forEach(function (l) {
+      if (!detVentasMap[l.ventaId]) detVentasMap[l.ventaId] = [];
+      detVentasMap[l.ventaId].push(l);
+    });
+    ventas.forEach(function (v) {
+      v.lineas = detVentasMap[v.id] || [];
+    });
+
+    // Reconstruir Pedidos
+    var pedidos = readObjects(ss, 'Pedidos');
+    pedidos.forEach(function (o) {
+      try {
+        o.lineas = o.lineasJson ? JSON.parse(o.lineasJson) : [];
+      } catch (err) {
+        o.lineas = [];
+      }
+      delete o.lineasJson;
+    });
+
+    // Reconstruir Config
+    var configRows = readObjects(ss, 'Config');
+    var configObj = null;
+    configRows.forEach(function (r) {
+      if (r.clave === 'business_config' && r.valorJson) {
+        try {
+          configObj = JSON.parse(r.valorJson);
+        } catch (err) {}
+      }
+    });
+
     var data = {
       categories: readObjects(ss, 'Categorias'),
       products: readObjects(ss, 'Productos'),
       movements: readObjects(ss, 'Movimientos_Inventario'),
       accounts: readObjects(ss, 'Cuentas_Fondos'),
+      purchases: compras,
+      orders: pedidos,
+      sales: ventas,
       receivables: readObjects(ss, 'CxC'),
       receivablePayments: readObjects(ss, 'Pagos_CxC'),
       payables: readObjects(ss, 'CxP'),
@@ -64,6 +110,10 @@ function doGet(e) {
       monthlyCloses: readObjects(ss, 'Cierres_Mensuales'),
       auditLog: readObjects(ss, 'Auditoria')
     };
+    if (configObj) {
+      data.config = configObj;
+    }
+
     return jsonResponse({ status: 'ok', data: data });
   }
   return jsonResponse({ error: 'Acción GET no soportada' });
@@ -183,7 +233,12 @@ function readObjects(ss, sheetName) {
   return values.map(function (row) {
     var obj = {};
     headers.forEach(function (h, idx) {
-      obj[h] = row[idx];
+      var val = row[idx];
+      if (val instanceof Date) {
+        obj[h] = val.toISOString();
+      } else {
+        obj[h] = val;
+      }
     });
     return obj;
   });
