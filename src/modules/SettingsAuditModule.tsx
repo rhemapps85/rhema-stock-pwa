@@ -1,11 +1,14 @@
 import React, { useRef, useState } from 'react';
 import { Cloud, Download, RefreshCw, ShieldCheck, Sparkles, Trash2, Upload, Users } from 'lucide-react';
 import type { AppState, BusinessConfig, CurrencyCode, UserRole } from '../types/domain';
+import { FONT_SCALE_OPTIONS, type FontScale } from '../utils/fontScale';
 import { formatDateTimeNI } from '../utils/formatters';
 
 interface Props {
   state: AppState;
   syncing: boolean;
+  fontScale: FontScale;
+  onFontScaleChange: (scale: FontScale) => void;
   updateConfig: (partial: Partial<BusinessConfig>) => void;
   loadPaletasDemo: (name?: string) => void;
   startBlankBusiness: (name: string) => void;
@@ -17,6 +20,8 @@ interface Props {
 export const SettingsAuditModule: React.FC<Props> = ({
   state,
   syncing,
+  fontScale,
+  onFontScaleChange,
   updateConfig,
   loadPaletasDemo,
   startBlankBusiness,
@@ -163,6 +168,27 @@ export const SettingsAuditModule: React.FC<Props> = ({
                   <option value="Operador">Operador / Vendedor</option>
                   <option value="Solo lectura">Solo lectura</option>
                 </select>
+              </div>
+            </div>
+            <div>
+              <label className="block font-medium text-slate-700 mb-1.5">
+                Tamaño de letra (accesibilidad en este dispositivo)
+              </label>
+              <div className="grid grid-cols-3 gap-2">
+                {FONT_SCALE_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => onFontScaleChange(opt.value)}
+                    className={`rounded-lg border px-3 py-2 font-semibold transition-colors ${
+                      fontScale === opt.value
+                        ? 'border-[#1E3A8A] bg-[#1E3A8A] text-white'
+                        : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    {opt.shortLabel} · {opt.label.split(' ')[0]}
+                  </button>
+                ))}
               </div>
             </div>
             <button

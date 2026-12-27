@@ -13,6 +13,24 @@
   }
 }
 
+html[data-font-scale="large"] {
+  font-size: 115%;
+}
+
+html[data-font-scale="xlarge"] {
+  font-size: 130%;
+}
+
+html[data-font-scale="large"] .text-\[10px\],
+html[data-font-scale="large"] .text-\[11px\] {
+  font-size: 0.78rem;
+}
+
+html[data-font-scale="xlarge"] .text-\[10px\],
+html[data-font-scale="xlarge"] .text-\[11px\] {
+  font-size: 0.88rem;
+}
+
 /* Subtle executive scrollbar */
 ::-webkit-scrollbar {
   width: 6px;

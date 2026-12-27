@@ -29,6 +29,12 @@ import { ReceivablesPayablesModule } from './modules/ReceivablesPayablesModule';
 import { SalesPosModule } from './modules/SalesPosModule';
 import { SettingsAuditModule } from './modules/SettingsAuditModule';
 import { useAppStore } from './store/useAppStore';
+import {
+  applyFontScale,
+  FONT_SCALE_OPTIONS,
+  loadFontScale,
+  type FontScale,
+} from './utils/fontScale';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -69,6 +75,11 @@ export function App() {
   const [activeTab, setActiveTab] = useState('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const [fontScale, setFontScale] = useState<FontScale>(() => loadFontScale());
+
+  useEffect(() => {
+    applyFontScale(fontScale);
+  }, [fontScale]);
 
   useEffect(() => {
     const handler = (e: Event) => {
@@ -201,7 +212,32 @@ export function App() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Font Size Switcher (Accessibility) */}
+            <div
+              className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px] font-semibold"
+              role="group"
+              aria-label="Tamaño de letra"
+              title="Ajustar tamaño de letra para mayor legibilidad"
+            >
+              {FONT_SCALE_OPTIONS.map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setFontScale(opt.value)}
+                  title={opt.label}
+                  aria-label={`Tamaño de letra ${opt.label}`}
+                  className={`rounded-md px-2 py-1 transition-colors ${
+                    fontScale === opt.value
+                      ? 'bg-[#1E3A8A] text-white'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {opt.shortLabel}
+                </button>
+              ))}
+            </div>
+
             {/* Currency Switcher */}
             <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px] font-semibold">
               <button
@@ -340,6 +376,8 @@ export function App() {
             <SettingsAuditModule
               state={state}
               syncing={syncing}
+              fontScale={fontScale}
+              onFontScaleChange={setFontScale}
               updateConfig={updateConfig}
               loadPaletasDemo={loadPaletasDemo}
               startBlankBusiness={startBlankBusiness}
