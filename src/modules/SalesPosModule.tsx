@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, Minus, Plus, Search, ShoppingCart, Trash2, X } from 'lucide-react';
+import { CheckCircle2, Minus, Plus, Search, ShoppingCart, Trash2, Truck, X } from 'lucide-react';
 import { registerSale, updateSale } from '../store/engine';
 import type { ActionResult } from '../store/engine';
 import type { AppState, CurrencyCode, PaymentMethod, Sale } from '../types/domain';
@@ -35,6 +35,9 @@ export const SalesPosModule: React.FC<Props> = ({
   const [moneda, setMoneda] = useState<CurrencyCode>(state.config.monedaBaseReportes);
   const [tasaCambio, setTasaCambio] = useState<number>(state.config.tasaCambio);
   const [descuentoNIO, setDescuentoNIO] = useState(0);
+  const [hasDelivery, setHasDelivery] = useState(false);
+  const [deliveryNIO, setDeliveryNIO] = useState(0);
+  const [deliveryDireccion, setDeliveryDireccion] = useState('');
   const [fechaVencimiento, setFechaVencimiento] = useState(() => {
     const d = new Date();
     d.setDate(d.getDate() + 15);
@@ -90,12 +93,16 @@ export const SalesPosModule: React.FC<Props> = ({
   const subtotalNIO = round2(
     cart.reduce((acc, l) => acc + l.cantidad * l.precioUnitarioNIO, 0)
   );
-  const totalNIO = Math.max(0, round2(subtotalNIO - (descuentoNIO || 0)));
+  const appliedDelivery = hasDelivery ? Math.max(0, deliveryNIO || 0) : 0;
+  const totalNIO = Math.max(0, round2(subtotalNIO - (descuentoNIO || 0) + appliedDelivery));
 
   const resetCart = () => {
     setEditingSale(null);
     setCart([]);
     setDescuentoNIO(0);
+    setHasDelivery(false);
+    setDeliveryNIO(0);
+    setDeliveryDireccion('');
     setCliente('Consumidor Final');
     setTasaCambio(state.config.tasaCambio);
     setAllowNegativeOverride(false);
@@ -110,6 +117,10 @@ export const SalesPosModule: React.FC<Props> = ({
     setMoneda(s.moneda);
     setTasaCambio(s.tasaCambio || state.config.tasaCambio);
     setDescuentoNIO(s.descuentoNIO || 0);
+    const hasDel = Boolean((s.deliveryNIO && s.deliveryNIO > 0) || s.deliveryDireccion);
+    setHasDelivery(hasDel);
+    setDeliveryNIO(s.deliveryNIO || 0);
+    setDeliveryDireccion(s.deliveryDireccion || '');
     setCart(
       s.lineas.map((l) => ({
         productoId: l.productoId,
@@ -138,6 +149,8 @@ export const SalesPosModule: React.FC<Props> = ({
       moneda,
       tasaCambio: effectiveRate,
       descuentoNIO,
+      deliveryNIO: appliedDelivery,
+      deliveryDireccion: hasDelivery ? deliveryDireccion : undefined,
       fechaVencimiento: metodoPago === 'Crédito' ? fechaVencimiento : undefined,
       allowNegativeStockOverride: allowNegativeOverride,
       lineas: cart.map((c) => ({
@@ -463,6 +476,49 @@ export const SalesPosModule: React.FC<Props> = ({
                 />
               </div>
 
+              {/* Delivery option */}
+              <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-2.5 space-y-2">
+                <label className="flex items-center gap-2 font-medium text-slate-800 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={hasDelivery}
+                    onChange={(e) => setHasDelivery(e.target.checked)}
+                  />
+                  <Truck className="h-3.5 w-3.5 text-[#1E3A8A]" />
+                  <span>Agregar Delivery / Envío a domicilio</span>
+                </label>
+                {hasDelivery && (
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 pt-1">
+                    <div>
+                      <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                        Costo Delivery (C$)
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={deliveryNIO}
+                        onChange={(e) => setDeliveryNIO(Number(e.target.value))}
+                        placeholder="0.00"
+                        className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                        Dirección / Referencia
+                      </label>
+                      <input
+                        type="text"
+                        value={deliveryDireccion}
+                        onChange={(e) => setDeliveryDireccion(e.target.value)}
+                        placeholder="Ej. Reparto San Juan..."
+                        className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
               {state.config.rolActual === 'Administrador' && (
                 <label className="flex items-center gap-2 text-[11px] text-amber-800">
                   <input
@@ -481,6 +537,12 @@ export const SalesPosModule: React.FC<Props> = ({
               <span>Subtotal</span>
               <span>{formatMoney(subtotalNIO, cur, effectiveRate)}</span>
             </div>
+            {appliedDelivery > 0 && (
+              <div className="flex justify-between text-xs text-[#1E3A8A] font-medium">
+                <span>+ Delivery</span>
+                <span>{formatMoney(appliedDelivery, cur, effectiveRate)}</span>
+              </div>
+            )}
             <div className="flex justify-between text-base font-bold text-slate-900">
               <span>Total a Cobrar</span>
               <span>{formatMoney(totalNIO, cur, effectiveRate)}</span>

@@ -175,6 +175,8 @@ export interface Sale {
   tasaCambio: number;
   subtotalNIO: number;
   descuentoNIO: number;
+  deliveryNIO?: number;
+  deliveryDireccion?: string;
   totalNIO: number;
   totalUSD: number;
   costoTotalNIO: number;

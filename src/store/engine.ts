@@ -715,6 +715,8 @@ export function registerSale(
     moneda: CurrencyCode;
     tasaCambio?: number;
     descuentoNIO: number;
+    deliveryNIO?: number;
+    deliveryDireccion?: string;
     fechaVencimiento?: string;
     pedidoOrigenId?: string;
     notas?: string;
@@ -812,7 +814,9 @@ export function registerSale(
     return { ok: false, error: 'El descuento no puede superar el subtotal de la venta.', state };
   }
 
-  const totalNIO = round2(subtotalNIO - descuentoNIO);
+  const deliveryNIO = Math.max(0, round2(input.deliveryNIO || 0));
+  const deliveryDireccion = input.deliveryDireccion?.trim() || undefined;
+  const totalNIO = round2(subtotalNIO - descuentoNIO + deliveryNIO);
   const dual = convertCurrency(totalNIO, 'NIO', rate);
   const saleId = generateNextDocNumber('VTA', state.sales.map((s) => s.id));
   const numero = generateNextDocNumber('VTA', state.sales.map((s) => s.numero));
@@ -830,6 +834,8 @@ export function registerSale(
     tasaCambio: rate,
     subtotalNIO,
     descuentoNIO,
+    deliveryNIO: deliveryNIO > 0 ? deliveryNIO : undefined,
+    deliveryDireccion,
     totalNIO: dual.montoNIO,
     totalUSD: dual.montoUSD,
     costoTotalNIO,
@@ -1860,6 +1866,8 @@ export function updateSale(
     moneda: CurrencyCode;
     tasaCambio?: number;
     descuentoNIO: number;
+    deliveryNIO?: number;
+    deliveryDireccion?: string;
     fechaVencimiento?: string;
     notas?: string;
     allowNegativeStockOverride?: boolean;

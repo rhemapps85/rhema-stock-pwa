@@ -117,6 +117,11 @@ export const SalesHistoryModule: React.FC<Props> = ({ state, applyAction, onEdit
                   <td className="py-2.5 px-4 font-medium text-slate-800">
                     {s.cliente}
                     <span className="block text-[10px] text-slate-400">Por: {s.usuario}</span>
+                    {(s.deliveryNIO || s.deliveryDireccion) && (
+                      <span className="block text-[10px] text-[#1E3A8A]">
+                        Delivery{s.deliveryNIO ? `: ${formatMoney(s.deliveryNIO, cur, s.tasaCambio || rate)}` : ''}
+                      </span>
+                    )}
                   </td>
                   <td className="py-2.5 px-4 text-slate-600 max-w-[220px]">
                     <span className="line-clamp-2">
@@ -280,10 +285,22 @@ export const SalesHistoryModule: React.FC<Props> = ({ state, applyAction, onEdit
                   {formatMoney(viewingSale.descuentoNIO, cur, viewingSale.tasaCambio || rate)}
                 </p>
               )}
+              {viewingSale.deliveryNIO && viewingSale.deliveryNIO > 0 ? (
+                <p className="text-[#1E3A8A] font-medium">
+                  + Delivery:{' '}
+                  {formatMoney(viewingSale.deliveryNIO, cur, viewingSale.tasaCambio || rate)}
+                </p>
+              ) : null}
               <p className="text-sm font-bold text-slate-900">
                 Total: C$ {viewingSale.totalNIO.toFixed(2)} / $ {viewingSale.totalUSD.toFixed(2)}
               </p>
             </div>
+
+            {viewingSale.deliveryDireccion && (
+              <p className="rounded-lg bg-blue-50 p-2.5 text-[11px] text-[#1E3A8A]">
+                <strong>Dirección Delivery:</strong> {viewingSale.deliveryDireccion}
+              </p>
+            )}
 
             {viewingSale.notas && (
               <p className="rounded-lg bg-slate-50 p-2.5 text-[11px] text-slate-600">
