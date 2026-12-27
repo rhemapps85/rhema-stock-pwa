@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { DollarSign, Trash2 } from 'lucide-react';
+import { DollarSign, Eye, Trash2 } from 'lucide-react';
 import { Modal } from '../components/ui/Modal';
 import {
   cancelPayablePayment,
@@ -22,6 +22,7 @@ export const ReceivablesPayablesModule: React.FC<Props> = ({ mode, state, applyA
   const isCxC = mode === 'cxc';
   const [selectedCxC, setSelectedCxC] = useState<Receivable | null>(null);
   const [selectedCxP, setSelectedCxP] = useState<Payable | null>(null);
+  const [viewingItem, setViewingItem] = useState<Receivable | Payable | null>(null);
   const [cuentaId, setCuentaId] = useState(state.accounts[0]?.id || '');
   const [moneda, setMoneda] = useState<CurrencyCode>('NIO');
   const [tasaCambio, setTasaCambio] = useState<number>(state.config.tasaCambio);
@@ -152,16 +153,26 @@ export const ReceivablesPayablesModule: React.FC<Props> = ({ mode, state, applyA
                       </span>
                     </td>
                     <td className="py-2.5 px-4 text-right">
-                      {item.estado !== 'Pagada' && (
+                      <div className="inline-flex items-center gap-1">
                         <button
                           type="button"
-                          onClick={() => openPaymentModal(item)}
-                          className="inline-flex items-center gap-1 rounded-md bg-[#1E3A8A] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#0F172A]"
+                          onClick={() => setViewingItem(item)}
+                          className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-[11px] font-medium text-[#1E3A8A] hover:bg-blue-50"
+                          title="Consultar detalle y abonos"
                         >
-                          <DollarSign className="h-3 w-3" />
-                          {isCxC ? 'Registrar Abono' : 'Registrar Pago'}
+                          <Eye className="h-3 w-3" /> Ver
                         </button>
-                      )}
+                        {item.estado !== 'Pagada' && (
+                          <button
+                            type="button"
+                            onClick={() => openPaymentModal(item)}
+                            className="inline-flex items-center gap-1 rounded-md bg-[#1E3A8A] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#0F172A]"
+                          >
+                            <DollarSign className="h-3 w-3" />
+                            {isCxC ? 'Registrar Abono' : 'Registrar Pago'}
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 );
@@ -335,6 +346,167 @@ export const ReceivablesPayablesModule: React.FC<Props> = ({ mode, state, applyA
             </button>
           </div>
         </form>
+      </Modal>
+
+      {/* CxC / CxP Detail Modal */}
+      <Modal
+        open={Boolean(viewingItem)}
+        onClose={() => setViewingItem(null)}
+        title={viewingItem ? `Detalle ${viewingItem.id}` : ''}
+        subtitle={
+          viewingItem
+            ? `Ref: ${isCxC ? (viewingItem as Receivable).ventaNumero : (viewingItem as Payable).compraNumero}`
+            : undefined
+        }
+        maxWidth="max-w-2xl"
+      >
+        {viewingItem && (() => {
+          const linkedSale = isCxC
+            ? state.sales.find((s) => s.id === (viewingItem as Receivable).ventaId)
+            : undefined;
+          const linkedPurchase = !isCxC
+            ? state.purchases.find((p) => p.id === (viewingItem as Payable).compraId)
+            : undefined;
+          const itemPayments = payments.filter((p) =>
+            isCxC ? 'cxcId' in p && p.cxcId === viewingItem.id : 'cxpId' in p && p.cxpId === viewingItem.id
+          );
+          const party = isCxC
+            ? (viewingItem as Receivable).cliente
+            : (viewingItem as Payable).proveedor;
+          const paidAmount = Math.max(
+            0,
+            viewingItem.montoOriginalNIO - viewingItem.saldoPendienteNIO
+          );
+
+          return (
+            <div className="space-y-4 text-xs">
+              <div className="grid grid-cols-2 gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3 sm:grid-cols-3">
+                <div>
+                  <span className="text-[10px] uppercase text-slate-400">
+                    {isCxC ? 'Cliente' : 'Proveedor'}
+                  </span>
+                  <p className="font-semibold text-slate-900">{party}</p>
+                </div>
+                <div>
+                  <span className="text-[10px] uppercase text-slate-400">Emisión</span>
+                  <p className="font-medium text-slate-800">
+                    {formatDateNI(viewingItem.fechaEmision)}
+                  </p>
+                </div>
+                <div>
+                  <span className="text-[10px] uppercase text-slate-400">Vencimiento</span>
+                  <p className="font-medium text-slate-800">
+                    {formatDateNI(viewingItem.fechaVencimiento)}
+                  </p>
+                </div>
+                <div>
+                  <span className="text-[10px] uppercase text-slate-400">Monto Original</span>
+                  <p className="font-semibold text-slate-900">
+                    {formatMoney(viewingItem.montoOriginalNIO, cur, rate)}
+                  </p>
+                </div>
+                <div>
+                  <span className="text-[10px] uppercase text-slate-400">
+                    {isCxC ? 'Total Abonado' : 'Total Pagado'}
+                  </span>
+                  <p className="font-semibold text-emerald-700">
+                    {formatMoney(paidAmount, cur, rate)}
+                  </p>
+                </div>
+                <div>
+                  <span className="text-[10px] uppercase text-slate-400">Saldo Pendiente</span>
+                  <p className="font-bold text-rose-700">
+                    {formatMoney(viewingItem.saldoPendienteNIO, cur, rate)}
+                  </p>
+                </div>
+              </div>
+
+              {(linkedSale || linkedPurchase) && (
+                <div>
+                  <h4 className="font-semibold text-slate-800 mb-1.5">
+                    Productos del Documento ({linkedSale ? linkedSale.numero : linkedPurchase?.numero})
+                  </h4>
+                  <div className="rounded-lg border border-slate-200 overflow-hidden">
+                    <table className="w-full text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-slate-200 bg-slate-50 text-[11px] uppercase text-slate-500">
+                          <th className="py-2 px-3">Producto</th>
+                          <th className="py-2 px-3 text-right">Cant.</th>
+                          <th className="py-2 px-3 text-right">Subtotal</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {(linkedSale?.lineas || linkedPurchase?.lineas || []).map((l) => (
+                          <tr key={l.id}>
+                            <td className="py-1.5 px-3 font-medium text-slate-800">
+                              {l.productoNombre}
+                            </td>
+                            <td className="py-1.5 px-3 text-right">{l.cantidad}</td>
+                            <td className="py-1.5 px-3 text-right font-semibold text-slate-900">
+                              {formatMoney(l.subtotalNIO, cur, rate)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <h4 className="font-semibold text-slate-800 mb-1.5">
+                  {isCxC ? 'Abonos Registrados' : 'Pagos Registrados'} ({itemPayments.length})
+                </h4>
+                {itemPayments.length === 0 ? (
+                  <p className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-center text-slate-400">
+                    Sin {isCxC ? 'abonos' : 'pagos'} registrados aún.
+                  </p>
+                ) : (
+                  <div className="rounded-lg border border-slate-200 overflow-hidden">
+                    <table className="w-full text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-slate-200 bg-slate-50 text-[11px] uppercase text-slate-500">
+                          <th className="py-2 px-3">ID</th>
+                          <th className="py-2 px-3">Fecha</th>
+                          <th className="py-2 px-3">Cuenta</th>
+                          <th className="py-2 px-3">Referencia</th>
+                          <th className="py-2 px-3 text-right">Monto</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {itemPayments.map((p) => (
+                          <tr key={p.id}>
+                            <td className="py-1.5 px-3 font-mono text-slate-700">{p.id}</td>
+                            <td className="py-1.5 px-3 text-slate-600">
+                              {formatDateTimeNI(p.fecha)}
+                            </td>
+                            <td className="py-1.5 px-3 text-slate-700">
+                              {state.accounts.find((a) => a.id === p.cuentaId)?.nombre || '—'}
+                            </td>
+                            <td className="py-1.5 px-3 text-slate-500">{p.referencia || '—'}</td>
+                            <td className="py-1.5 px-3 text-right font-semibold text-slate-900">
+                              {formatMoney(p.montoNIO, cur, p.tasaCambio || rate)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setViewingItem(null)}
+                  className="rounded-lg bg-[#0F172A] px-4 py-2 font-semibold text-white"
+                >
+                  Cerrar
+                </button>
+              </div>
+            </div>
+          );
+        })()}
       </Modal>
     </div>
   );

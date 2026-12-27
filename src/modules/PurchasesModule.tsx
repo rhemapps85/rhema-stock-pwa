@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Edit2, Plus, ShoppingBag, Trash2 } from 'lucide-react';
+import { Edit2, Eye, Plus, ShoppingBag, Trash2 } from 'lucide-react';
 import { Modal } from '../components/ui/Modal';
 import { cancelPurchase, registerPurchase, updatePurchase } from '../store/engine';
 import type { ActionResult } from '../store/engine';
@@ -14,6 +14,7 @@ interface Props {
 export const PurchasesModule: React.FC<Props> = ({ state, applyAction }) => {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingPurchase, setEditingPurchase] = useState<Purchase | null>(null);
+  const [viewingPurchase, setViewingPurchase] = useState<Purchase | null>(null);
   const [catFilter, setCatFilter] = useState('ALL');
   const [selectedProdId, setSelectedProdId] = useState('');
   const [qty, setQty] = useState(10);
@@ -198,6 +199,14 @@ export const PurchasesModule: React.FC<Props> = ({ state, applyAction }) => {
                   </td>
                   <td className="py-2.5 px-4 text-right">
                     <div className="inline-flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setViewingPurchase(p)}
+                        className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-[11px] font-medium text-[#1E3A8A] hover:bg-blue-50"
+                        title="Consultar detalle de compra"
+                      >
+                        <Eye className="h-3 w-3" /> Ver
+                      </button>
                       <button
                         type="button"
                         onClick={() => openEditPurchase(p)}
@@ -526,6 +535,112 @@ export const PurchasesModule: React.FC<Props> = ({ state, applyAction }) => {
               </button>
           </div>
         </form>
+      </Modal>
+
+      {/* Purchase Detail Modal */}
+      <Modal
+        open={Boolean(viewingPurchase)}
+        onClose={() => setViewingPurchase(null)}
+        title={viewingPurchase ? `Detalle de Compra ${viewingPurchase.numero}` : ''}
+        subtitle={viewingPurchase ? formatDateTimeNI(viewingPurchase.fecha) : undefined}
+        maxWidth="max-w-2xl"
+      >
+        {viewingPurchase && (
+          <div className="space-y-4 text-xs">
+            <div className="grid grid-cols-2 gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3 sm:grid-cols-3">
+              <div>
+                <span className="text-[10px] uppercase text-slate-400">Proveedor</span>
+                <p className="font-semibold text-slate-900">{viewingPurchase.proveedor}</p>
+              </div>
+              <div>
+                <span className="text-[10px] uppercase text-slate-400">Registrado por</span>
+                <p className="font-medium text-slate-800">{viewingPurchase.usuario}</p>
+              </div>
+              <div>
+                <span className="text-[10px] uppercase text-slate-400">Estado Pago</span>
+                <p className="font-semibold text-slate-900">{viewingPurchase.estadoPago}</p>
+              </div>
+              <div>
+                <span className="text-[10px] uppercase text-slate-400">Método de Pago</span>
+                <p className="font-medium text-slate-800">{viewingPurchase.metodoPago}</p>
+              </div>
+              <div>
+                <span className="text-[10px] uppercase text-slate-400">Cuenta Origen</span>
+                <p className="font-medium text-slate-800">
+                  {viewingPurchase.cuentaId
+                    ? state.accounts.find((a) => a.id === viewingPurchase.cuentaId)?.nombre || '—'
+                    : 'Crédito (CxP)'}
+                </p>
+              </div>
+              <div>
+                <span className="text-[10px] uppercase text-slate-400">Moneda / T.C.</span>
+                <p className="font-medium text-slate-800">
+                  {viewingPurchase.moneda} · C$ {viewingPurchase.tasaCambio.toFixed(4)}
+                </p>
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-slate-200 overflow-hidden">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50 text-[11px] uppercase text-slate-500">
+                    <th className="py-2 px-3">Producto</th>
+                    <th className="py-2 px-3 text-right">Cant.</th>
+                    <th className="py-2 px-3 text-right">Costo Unit. (CPP)</th>
+                    <th className="py-2 px-3 text-right">Subtotal</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {viewingPurchase.lineas.map((l) => (
+                    <tr key={l.id}>
+                      <td className="py-2 px-3 font-medium text-slate-800">{l.productoNombre}</td>
+                      <td className="py-2 px-3 text-right">{l.cantidad}</td>
+                      <td className="py-2 px-3 text-right">
+                        {formatMoney(l.costoUnitarioNIO, cur, viewingPurchase.tasaCambio || rate)}
+                      </td>
+                      <td className="py-2 px-3 text-right font-semibold text-slate-900">
+                        {formatMoney(l.subtotalNIO, cur, viewingPurchase.tasaCambio || rate)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="flex flex-col items-end gap-1 border-t border-slate-200 pt-3">
+              {viewingPurchase.gastosAdicionalesNIO ? (
+                <p className="text-amber-700">
+                  Incluye envío/flete/otros:{' '}
+                  {formatMoney(
+                    viewingPurchase.gastosAdicionalesNIO,
+                    cur,
+                    viewingPurchase.tasaCambio || rate
+                  )}
+                </p>
+              ) : null}
+              <p className="text-sm font-bold text-slate-900">
+                Total: C$ {viewingPurchase.totalNIO.toFixed(2)} / ${' '}
+                {viewingPurchase.totalUSD.toFixed(2)}
+              </p>
+            </div>
+
+            {viewingPurchase.notas && (
+              <p className="rounded-lg bg-slate-50 p-2.5 text-[11px] text-slate-600">
+                <strong>Notas:</strong> {viewingPurchase.notas}
+              </p>
+            )}
+
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setViewingPurchase(null)}
+                className="rounded-lg bg-[#0F172A] px-4 py-2 font-semibold text-white"
+              >
+                Cerrar
+              </button>
+            </div>
+          </div>
+        )}
       </Modal>
     </div>
   );

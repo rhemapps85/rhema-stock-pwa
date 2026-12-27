@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
-import { ArrowRightCircle, Edit2, Plus, Trash2 } from 'lucide-react';
+import { ArrowRightCircle, Edit2, Eye, Plus, Trash2 } from 'lucide-react';
 import { Modal } from '../components/ui/Modal';
 import { createOrder, deleteOrder, registerSale, updateOrder, updateOrderStatus } from '../store/engine';
 import type { ActionResult } from '../store/engine';
 import type { AppState, CurrencyCode, Order, OrderStatus, PaymentMethod } from '../types/domain';
-import { formatDateNI, formatMoney } from '../utils/formatters';
+import { formatDateNI, formatDateTimeNI, formatMoney } from '../utils/formatters';
 
 interface Props {
   state: AppState;
@@ -22,6 +22,7 @@ const ORDER_STATUSES: OrderStatus[] = [
 export const OrdersModule: React.FC<Props> = ({ state, applyAction }) => {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingOrder, setEditingOrder] = useState<Order | null>(null);
+  const [viewingOrder, setViewingOrder] = useState<Order | null>(null);
   const [convertOrder, setConvertOrder] = useState<Order | null>(null);
   const [metodoPago, setMetodoPago] = useState<PaymentMethod>('Efectivo');
   const [cuentaId, setCuentaId] = useState(state.accounts[0]?.id || '');
@@ -215,43 +216,53 @@ export const OrdersModule: React.FC<Props> = ({ state, applyAction }) => {
                     {formatMoney(o.totalNIO, cur, rate)}
                   </td>
                   <td className="py-2.5 px-4 text-right">
-                    {o.ventaIdGenerada ? (
-                      <span className="text-[11px] font-semibold text-emerald-700">
-                        Facturado ({o.ventaIdGenerada})
-                      </span>
-                    ) : (
-                      <div className="inline-flex items-center gap-1">
-                        {o.estado !== 'Cancelado' && (
+                    <div className="inline-flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setViewingOrder(o)}
+                        className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-[11px] font-medium text-[#1E3A8A] hover:bg-blue-50"
+                        title="Consultar detalle del pedido"
+                      >
+                        <Eye className="h-3 w-3" /> Ver
+                      </button>
+                      {o.ventaIdGenerada ? (
+                        <span className="text-[11px] font-semibold text-emerald-700 ml-1">
+                          Facturado ({o.ventaIdGenerada})
+                        </span>
+                      ) : (
+                        <>
+                          {o.estado !== 'Cancelado' && (
+                            <button
+                              type="button"
+                              onClick={() => setConvertOrder(o)}
+                              className="inline-flex items-center gap-1 rounded-md bg-[#1E3A8A] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#0F172A]"
+                            >
+                              <ArrowRightCircle className="h-3.5 w-3.5" /> Facturar
+                            </button>
+                          )}
                           <button
                             type="button"
-                            onClick={() => setConvertOrder(o)}
-                            className="inline-flex items-center gap-1 rounded-md bg-[#1E3A8A] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#0F172A]"
+                            onClick={() => openEditOrder(o)}
+                            className="rounded-md border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-100"
+                            title="Editar pedido"
                           >
-                            <ArrowRightCircle className="h-3.5 w-3.5" /> Facturar
+                            <Edit2 className="h-3.5 w-3.5" />
                           </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => openEditOrder(o)}
-                          className="rounded-md border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-100"
-                          title="Editar pedido"
-                        >
-                          <Edit2 className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (window.confirm(`¿Eliminar el pedido ${o.numero}? Se liberará cualquier stock reservado.`)) {
-                              applyAction((prev) => deleteOrder(prev, o.id), `Pedido ${o.numero} eliminado.`);
-                            }
-                          }}
-                          className="rounded-md p-1.5 text-rose-500 hover:bg-rose-50"
-                          title="Eliminar pedido"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (window.confirm(`¿Eliminar el pedido ${o.numero}? Se liberará cualquier stock reservado.`)) {
+                                applyAction((prev) => deleteOrder(prev, o.id), `Pedido ${o.numero} eliminado.`);
+                              }
+                            }}
+                            className="rounded-md p-1.5 text-rose-500 hover:bg-rose-50"
+                            title="Eliminar pedido"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -492,6 +503,112 @@ export const OrdersModule: React.FC<Props> = ({ state, applyAction }) => {
             </button>
           </div>
         </form>
+      </Modal>
+
+      {/* Order Detail Modal */}
+      <Modal
+        open={Boolean(viewingOrder)}
+        onClose={() => setViewingOrder(null)}
+        title={viewingOrder ? `Detalle de Pedido ${viewingOrder.numero}` : ''}
+        subtitle={viewingOrder ? formatDateTimeNI(viewingOrder.fecha) : undefined}
+        maxWidth="max-w-2xl"
+      >
+        {viewingOrder && (
+          <div className="space-y-4 text-xs">
+            <div className="grid grid-cols-2 gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3 sm:grid-cols-3">
+              <div>
+                <span className="text-[10px] uppercase text-slate-400">Cliente</span>
+                <p className="font-semibold text-slate-900">{viewingOrder.cliente}</p>
+              </div>
+              <div>
+                <span className="text-[10px] uppercase text-slate-400">Teléfono</span>
+                <p className="font-medium text-slate-800">{viewingOrder.telefono || '—'}</p>
+              </div>
+              <div>
+                <span className="text-[10px] uppercase text-slate-400">Estado</span>
+                <p className="font-semibold text-slate-900">{viewingOrder.estado}</p>
+              </div>
+              <div>
+                <span className="text-[10px] uppercase text-slate-400">Fecha Entrega</span>
+                <p className="font-medium text-slate-800">
+                  {viewingOrder.fechaEntrega ? formatDateNI(viewingOrder.fechaEntrega) : '—'}
+                </p>
+              </div>
+              <div>
+                <span className="text-[10px] uppercase text-slate-400">Inventario</span>
+                <p className="font-medium text-slate-800">
+                  {viewingOrder.reservarStock ? 'Stock reservado' : 'Sin reserva'}
+                </p>
+              </div>
+              <div>
+                <span className="text-[10px] uppercase text-slate-400">Venta Generada</span>
+                <p className="font-medium text-slate-800">
+                  {viewingOrder.ventaIdGenerada || 'Pendiente'}
+                </p>
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-slate-200 overflow-hidden">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50 text-[11px] uppercase text-slate-500">
+                    <th className="py-2 px-3">Producto</th>
+                    <th className="py-2 px-3 text-right">Cant.</th>
+                    <th className="py-2 px-3 text-right">Precio Unit.</th>
+                    <th className="py-2 px-3 text-right">Subtotal</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {viewingOrder.lineas.map((l) => (
+                    <tr key={l.id}>
+                      <td className="py-2 px-3 font-medium text-slate-800">{l.productoNombre}</td>
+                      <td className="py-2 px-3 text-right">{l.cantidad}</td>
+                      <td className="py-2 px-3 text-right">
+                        {formatMoney(l.precioUnitarioNIO, cur, rate)}
+                      </td>
+                      <td className="py-2 px-3 text-right font-semibold text-slate-900">
+                        {formatMoney(l.subtotalNIO, cur, rate)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="flex flex-col items-end gap-1 border-t border-slate-200 pt-3">
+              {viewingOrder.descuentoNIO > 0 && (
+                <>
+                  <p className="text-slate-600">
+                    Subtotal:{' '}
+                    {formatMoney(viewingOrder.totalNIO + viewingOrder.descuentoNIO, cur, rate)}
+                  </p>
+                  <p className="text-rose-600">
+                    Descuento: -{formatMoney(viewingOrder.descuentoNIO, cur, rate)}
+                  </p>
+                </>
+              )}
+              <p className="text-sm font-bold text-slate-900">
+                Total: C$ {viewingOrder.totalNIO.toFixed(2)} / $ {viewingOrder.totalUSD.toFixed(2)}
+              </p>
+            </div>
+
+            {viewingOrder.notas && (
+              <p className="rounded-lg bg-slate-50 p-2.5 text-[11px] text-slate-600">
+                <strong>Notas:</strong> {viewingOrder.notas}
+              </p>
+            )}
+
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setViewingOrder(null)}
+                className="rounded-lg bg-[#0F172A] px-4 py-2 font-semibold text-white"
+              >
+                Cerrar
+              </button>
+            </div>
+          </div>
+        )}
       </Modal>
     </div>
   );

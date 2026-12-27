@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { Edit2, History, Search, Trash2 } from 'lucide-react';
+import { Edit2, Eye, History, Search, Trash2 } from 'lucide-react';
+import { Modal } from '../components/ui/Modal';
 import { cancelSale } from '../store/engine';
 import type { ActionResult } from '../store/engine';
 import type { AppState, Sale } from '../types/domain';
@@ -15,6 +16,7 @@ export const SalesHistoryModule: React.FC<Props> = ({ state, applyAction, onEdit
   const [search, setSearch] = useState('');
   const [metodoFilter, setMetodoFilter] = useState<string>('ALL');
   const [estadoFilter, setEstadoFilter] = useState<string>('ALL');
+  const [viewingSale, setViewingSale] = useState<Sale | null>(null);
 
   const { monedaBaseReportes: cur, tasaCambio: rate } = state.config;
 
@@ -149,6 +151,14 @@ export const SalesHistoryModule: React.FC<Props> = ({ state, applyAction, onEdit
                     <div className="inline-flex items-center gap-1">
                       <button
                         type="button"
+                        onClick={() => setViewingSale(s)}
+                        className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-[11px] font-medium text-[#1E3A8A] hover:bg-blue-50"
+                        title="Consultar detalle de venta"
+                      >
+                        <Eye className="h-3 w-3" /> Ver
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => onEditSale(s)}
                         className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
                         title="Editar venta en POS"
@@ -189,6 +199,110 @@ export const SalesHistoryModule: React.FC<Props> = ({ state, applyAction, onEdit
           </table>
         </div>
       </div>
+
+      {/* Sale Detail Modal */}
+      <Modal
+        open={Boolean(viewingSale)}
+        onClose={() => setViewingSale(null)}
+        title={viewingSale ? `Detalle de Venta ${viewingSale.numero}` : ''}
+        subtitle={viewingSale ? formatDateTimeNI(viewingSale.fecha) : undefined}
+        maxWidth="max-w-2xl"
+      >
+        {viewingSale && (
+          <div className="space-y-4 text-xs">
+            <div className="grid grid-cols-2 gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3 sm:grid-cols-3">
+              <div>
+                <span className="text-[10px] uppercase text-slate-400">Cliente</span>
+                <p className="font-semibold text-slate-900">{viewingSale.cliente}</p>
+              </div>
+              <div>
+                <span className="text-[10px] uppercase text-slate-400">Vendedor</span>
+                <p className="font-medium text-slate-800">{viewingSale.usuario}</p>
+              </div>
+              <div>
+                <span className="text-[10px] uppercase text-slate-400">Estado Pago</span>
+                <p className="font-semibold text-slate-900">{viewingSale.estadoPago}</p>
+              </div>
+              <div>
+                <span className="text-[10px] uppercase text-slate-400">Método de Pago</span>
+                <p className="font-medium text-slate-800">{viewingSale.metodoPago}</p>
+              </div>
+              <div>
+                <span className="text-[10px] uppercase text-slate-400">Cuenta Destino</span>
+                <p className="font-medium text-slate-800">
+                  {viewingSale.cuentaId
+                    ? state.accounts.find((a) => a.id === viewingSale.cuentaId)?.nombre || '—'
+                    : 'Crédito (CxC)'}
+                </p>
+              </div>
+              <div>
+                <span className="text-[10px] uppercase text-slate-400">Moneda / T.C.</span>
+                <p className="font-medium text-slate-800">
+                  {viewingSale.moneda} · C$ {viewingSale.tasaCambio.toFixed(4)}
+                </p>
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-slate-200 overflow-hidden">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50 text-[11px] uppercase text-slate-500">
+                    <th className="py-2 px-3">Producto</th>
+                    <th className="py-2 px-3 text-right">Cant.</th>
+                    <th className="py-2 px-3 text-right">Precio Unit.</th>
+                    <th className="py-2 px-3 text-right">Subtotal</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {viewingSale.lineas.map((l) => (
+                    <tr key={l.id}>
+                      <td className="py-2 px-3 font-medium text-slate-800">{l.productoNombre}</td>
+                      <td className="py-2 px-3 text-right">{l.cantidad}</td>
+                      <td className="py-2 px-3 text-right">
+                        {formatMoney(l.precioUnitarioNIO, cur, viewingSale.tasaCambio || rate)}
+                      </td>
+                      <td className="py-2 px-3 text-right font-semibold text-slate-900">
+                        {formatMoney(l.subtotalNIO, cur, viewingSale.tasaCambio || rate)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="flex flex-col items-end gap-1 border-t border-slate-200 pt-3">
+              <p className="text-slate-600">
+                Subtotal: {formatMoney(viewingSale.subtotalNIO, cur, viewingSale.tasaCambio || rate)}
+              </p>
+              {viewingSale.descuentoNIO > 0 && (
+                <p className="text-rose-600">
+                  Descuento: -
+                  {formatMoney(viewingSale.descuentoNIO, cur, viewingSale.tasaCambio || rate)}
+                </p>
+              )}
+              <p className="text-sm font-bold text-slate-900">
+                Total: C$ {viewingSale.totalNIO.toFixed(2)} / $ {viewingSale.totalUSD.toFixed(2)}
+              </p>
+            </div>
+
+            {viewingSale.notas && (
+              <p className="rounded-lg bg-slate-50 p-2.5 text-[11px] text-slate-600">
+                <strong>Notas:</strong> {viewingSale.notas}
+              </p>
+            )}
+
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setViewingSale(null)}
+                className="rounded-lg bg-[#0F172A] px-4 py-2 font-semibold text-white"
+              >
+                Cerrar
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 };
