@@ -5,6 +5,7 @@ import {
   Cloud,
   CreditCard,
   Download,
+  History,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -26,9 +27,11 @@ import { InventoryModule } from './modules/InventoryModule';
 import { OrdersModule } from './modules/OrdersModule';
 import { PurchasesModule } from './modules/PurchasesModule';
 import { ReceivablesPayablesModule } from './modules/ReceivablesPayablesModule';
+import { SalesHistoryModule } from './modules/SalesHistoryModule';
 import { SalesPosModule } from './modules/SalesPosModule';
 import { SettingsAuditModule } from './modules/SettingsAuditModule';
 import { useAppStore } from './store/useAppStore';
+import type { Sale } from './types/domain';
 import {
   applyFontScale,
   FONT_SCALE_OPTIONS,
@@ -44,6 +47,7 @@ interface BeforeInstallPromptEvent extends Event {
 const NAV_ITEMS = [
   { id: 'dashboard', label: 'Dashboard y Analítica', icon: LayoutDashboard },
   { id: 'pos', label: 'Ventas (POS)', icon: ShoppingCart },
+  { id: 'sales-history', label: 'Historial de Ventas', icon: History },
   { id: 'inventory', label: 'Catálogo e Inventario', icon: Boxes },
   { id: 'purchases', label: 'Compras', icon: ShoppingBag },
   { id: 'orders', label: 'Pedidos / Preventas', icon: ClipboardList },
@@ -73,6 +77,7 @@ export function App() {
   } = useAppStore();
 
   const [activeTab, setActiveTab] = useState('dashboard');
+  const [saleToEdit, setSaleToEdit] = useState<Sale | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [fontScale, setFontScale] = useState<FontScale>(() => loadFontScale());
@@ -360,7 +365,24 @@ export function App() {
           {activeTab === 'dashboard' && (
             <DashboardModule state={state} onNavigate={(tab) => setActiveTab(tab)} />
           )}
-          {activeTab === 'pos' && <SalesPosModule state={state} applyAction={applyAction} />}
+          {activeTab === 'pos' && (
+            <SalesPosModule
+              state={state}
+              applyAction={applyAction}
+              saleToEdit={saleToEdit}
+              onClearSaleToEdit={() => setSaleToEdit(null)}
+            />
+          )}
+          {activeTab === 'sales-history' && (
+            <SalesHistoryModule
+              state={state}
+              applyAction={applyAction}
+              onEditSale={(s) => {
+                setSaleToEdit(s);
+                setActiveTab('pos');
+              }}
+            />
+          )}
           {activeTab === 'inventory' && <InventoryModule state={state} applyAction={applyAction} />}
           {activeTab === 'purchases' && <PurchasesModule state={state} applyAction={applyAction} />}
           {activeTab === 'orders' && <OrdersModule state={state} applyAction={applyAction} />}

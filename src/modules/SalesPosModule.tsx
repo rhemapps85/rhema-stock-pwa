@@ -1,18 +1,15 @@
-import React, { useMemo, useState } from 'react';
-import { CheckCircle2, Edit2, Minus, Plus, Search, ShoppingCart, Trash2, X } from 'lucide-react';
-import { cancelSale, registerSale, updateSale } from '../store/engine';
+import React, { useEffect, useMemo, useState } from 'react';
+import { CheckCircle2, Minus, Plus, Search, ShoppingCart, Trash2, X } from 'lucide-react';
+import { registerSale, updateSale } from '../store/engine';
 import type { ActionResult } from '../store/engine';
 import type { AppState, CurrencyCode, PaymentMethod, Sale } from '../types/domain';
-import {
-  formatDateTimeNI,
-  formatMoney,
-  getAvailableStock,
-  round2,
-} from '../utils/formatters';
+import { formatMoney, getAvailableStock, round2 } from '../utils/formatters';
 
 interface Props {
   state: AppState;
   applyAction: (fn: (prev: AppState) => ActionResult, msg?: string) => boolean;
+  saleToEdit?: Sale | null;
+  onClearSaleToEdit?: () => void;
 }
 
 interface CartLine {
@@ -22,7 +19,12 @@ interface CartLine {
   cantidad: number;
 }
 
-export const SalesPosModule: React.FC<Props> = ({ state, applyAction }) => {
+export const SalesPosModule: React.FC<Props> = ({
+  state,
+  applyAction,
+  saleToEdit,
+  onClearSaleToEdit,
+}) => {
   const [editingSale, setEditingSale] = useState<Sale | null>(null);
   const [catTab, setCatTab] = useState<string>('ALL');
   const [search, setSearch] = useState('');
@@ -97,6 +99,7 @@ export const SalesPosModule: React.FC<Props> = ({ state, applyAction }) => {
     setCliente('Consumidor Final');
     setTasaCambio(state.config.tasaCambio);
     setAllowNegativeOverride(false);
+    onClearSaleToEdit?.();
   };
 
   const openEditSale = (s: Sale) => {
@@ -117,6 +120,13 @@ export const SalesPosModule: React.FC<Props> = ({ state, applyAction }) => {
     );
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
+
+  useEffect(() => {
+    if (saleToEdit) {
+      openEditSale(saleToEdit);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [saleToEdit]);
 
   const handleCheckout = (e: React.FormEvent) => {
     e.preventDefault();
@@ -495,84 +505,6 @@ export const SalesPosModule: React.FC<Props> = ({ state, applyAction }) => {
             </button>
           </div>
         </form>
-      </div>
-
-      {/* Recent Sales Table */}
-      <div className="rounded-xl border border-slate-200 bg-white p-4">
-        <h3 className="text-sm font-semibold text-slate-900 mb-3">Historial Reciente de Ventas</h3>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead>
-              <tr className="border-b border-slate-200 text-[11px] uppercase tracking-wider text-slate-500">
-                <th className="py-2.5 pr-3">No.</th>
-                <th className="py-2.5 px-3">Fecha</th>
-                <th className="py-2.5 px-3">Cliente</th>
-                <th className="py-2.5 px-3">Método</th>
-                <th className="py-2.5 px-3">Estado Pago</th>
-                <th className="py-2.5 px-3 text-right">Total</th>
-                <th className="py-2.5 pl-3 text-right">Acciones</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {state.sales.map((s) => (
-                <tr key={s.id} className="hover:bg-slate-50/70">
-                  <td className="py-2.5 pr-3 font-mono font-semibold text-slate-800">{s.numero}</td>
-                  <td className="py-2.5 px-3 text-slate-600">{formatDateTimeNI(s.fecha)}</td>
-                  <td className="py-2.5 px-3 font-medium text-slate-800">{s.cliente}</td>
-                  <td className="py-2.5 px-3 text-slate-600">{s.metodoPago}</td>
-                  <td className="py-2.5 px-3">
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                        s.estadoPago === 'Pagada'
-                          ? 'bg-emerald-50 text-emerald-700'
-                          : s.estadoPago === 'Parcial'
-                            ? 'bg-amber-50 text-amber-700'
-                            : 'bg-rose-50 text-rose-700'
-                      }`}
-                    >
-                      {s.estadoPago}
-                    </span>
-                  </td>
-                  <td className="py-2.5 px-3 text-right font-semibold text-slate-900">
-                    {formatMoney(s.totalNIO, cur, rate)}
-                  </td>
-                  <td className="py-2.5 pl-3 text-right">
-                    <div className="inline-flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => openEditSale(s)}
-                        className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
-                        title="Editar venta"
-                      >
-                        <Edit2 className="h-3 w-3" /> Editar
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (
-                            window.confirm(
-                              `¿Anular la venta ${s.numero}? Se devolverá el stock y se revertirá el movimiento de caja/CxC.`
-                            )
-                          ) {
-                            applyAction(
-                              (prev) => cancelSale(prev, s.id),
-                              `Venta ${s.numero} anulada.`
-                            );
-                            if (editingSale?.id === s.id) resetCart();
-                          }
-                        }}
-                        className="rounded-md p-1.5 text-rose-500 hover:bg-rose-50"
-                        title="Anular venta"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
       </div>
     </div>
   );
