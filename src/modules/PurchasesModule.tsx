@@ -92,7 +92,7 @@ export const PurchasesModule: React.FC<Props> = ({ state, applyAction }) => {
         productoId: l.productoId,
         nombre: l.productoNombre,
         cantidad: l.cantidad,
-        costoUnitarioNIO: l.costoUnitarioNIO,
+        costoUnitarioNIO: l.costoRegistradoUnitarioNIO ?? l.costoUnitarioNIO,
       }))
     );
     setModalOpen(true);
@@ -580,29 +580,73 @@ export const PurchasesModule: React.FC<Props> = ({ state, applyAction }) => {
               </div>
             </div>
 
-            <div className="rounded-lg border border-slate-200 overflow-hidden">
+            <div className="rounded-lg border border-slate-200 overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50 text-[11px] uppercase text-slate-500">
                     <th className="py-2 px-3">Producto</th>
                     <th className="py-2 px-3 text-right">Cant.</th>
-                    <th className="py-2 px-3 text-right">Costo Unit. (CPP)</th>
-                    <th className="py-2 px-3 text-right">Subtotal</th>
+                    <th className="py-2 px-3 text-right">Costo Registrado</th>
+                    <th className="py-2 px-3 text-right">Otros Costos</th>
+                    <th className="py-2 px-3 text-right">Costo Total</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {viewingPurchase.lineas.map((l) => (
-                    <tr key={l.id}>
-                      <td className="py-2 px-3 font-medium text-slate-800">{l.productoNombre}</td>
-                      <td className="py-2 px-3 text-right">{l.cantidad}</td>
-                      <td className="py-2 px-3 text-right">
-                        {formatMoney(l.costoUnitarioNIO, cur, viewingPurchase.tasaCambio || rate)}
-                      </td>
-                      <td className="py-2 px-3 text-right font-semibold text-slate-900">
-                        {formatMoney(l.subtotalNIO, cur, viewingPurchase.tasaCambio || rate)}
-                      </td>
-                    </tr>
-                  ))}
+                  {(() => {
+                    const totalLineas = viewingPurchase.lineas.reduce(
+                      (acc, item) => acc + item.subtotalNIO,
+                      0
+                    );
+                    const totalExtras = viewingPurchase.gastosAdicionalesNIO || 0;
+                    const tc = viewingPurchase.tasaCambio || rate;
+
+                    return viewingPurchase.lineas.map((l) => {
+                      const otrosCostos =
+                        l.otrosCostosNIO !== undefined
+                          ? l.otrosCostosNIO
+                          : totalExtras > 0 && totalLineas > 0
+                            ? round2(totalExtras * (l.subtotalNIO / totalLineas))
+                            : 0;
+                      const costoRegistradoSub =
+                        l.costoRegistradoSubtotalNIO !== undefined
+                          ? l.costoRegistradoSubtotalNIO
+                          : round2(l.subtotalNIO - otrosCostos);
+                      const costoRegistradoUnit =
+                        l.costoRegistradoUnitarioNIO !== undefined
+                          ? l.costoRegistradoUnitarioNIO
+                          : l.cantidad > 0
+                            ? round2(costoRegistradoSub / l.cantidad)
+                            : 0;
+
+                      return (
+                        <tr key={l.id}>
+                          <td className="py-2 px-3 font-medium text-slate-800">
+                            {l.productoNombre}
+                          </td>
+                          <td className="py-2 px-3 text-right">{l.cantidad}</td>
+                          <td className="py-2 px-3 text-right">
+                            <span className="font-medium text-slate-800">
+                              {formatMoney(costoRegistradoSub, cur, tc)}
+                            </span>
+                            <span className="block text-[10px] text-slate-400">
+                              {formatMoney(costoRegistradoUnit, cur, tc)} c/u
+                            </span>
+                          </td>
+                          <td className="py-2 px-3 text-right text-amber-700">
+                            {formatMoney(otrosCostos, cur, tc)}
+                          </td>
+                          <td className="py-2 px-3 text-right">
+                            <span className="font-semibold text-slate-900">
+                              {formatMoney(l.subtotalNIO, cur, tc)}
+                            </span>
+                            <span className="block text-[10px] text-slate-400">
+                              {formatMoney(l.costoUnitarioNIO, cur, tc)} c/u
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    });
+                  })()}
                 </tbody>
               </table>
             </div>

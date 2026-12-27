@@ -394,6 +394,9 @@ export function registerPurchase(
       productoNombre: prod.nombre,
       categoriaId: prod.categoriaId,
       cantidad: l.cantidad,
+      costoRegistradoUnitarioNIO: round2(l.costoUnitarioNIO),
+      costoRegistradoSubtotalNIO: lineRawSubtotal,
+      otrosCostosNIO: lineExtraNIO,
       costoUnitarioNIO: effectiveUnitCostNIO,
       subtotalNIO: lineTotalWithExtra,
     });

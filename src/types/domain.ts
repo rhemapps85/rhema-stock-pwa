@@ -102,6 +102,9 @@ export interface PurchaseLine {
   productoNombre: string;
   categoriaId: string;
   cantidad: number;
+  costoRegistradoUnitarioNIO?: number;
+  costoRegistradoSubtotalNIO?: number;
+  otrosCostosNIO?: number;
   costoUnitarioNIO: number;
   subtotalNIO: number;
 }
