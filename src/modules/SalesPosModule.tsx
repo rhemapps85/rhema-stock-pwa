@@ -31,6 +31,7 @@ export const SalesPosModule: React.FC<Props> = ({ state, applyAction }) => {
   const [metodoPago, setMetodoPago] = useState<PaymentMethod>('Efectivo');
   const [cuentaId, setCuentaId] = useState(state.accounts[0]?.id || '');
   const [moneda, setMoneda] = useState<CurrencyCode>(state.config.monedaBaseReportes);
+  const [tasaCambio, setTasaCambio] = useState<number>(state.config.tasaCambio);
   const [descuentoNIO, setDescuentoNIO] = useState(0);
   const [fechaVencimiento, setFechaVencimiento] = useState(() => {
     const d = new Date();
@@ -40,6 +41,10 @@ export const SalesPosModule: React.FC<Props> = ({ state, applyAction }) => {
   const [allowNegativeOverride, setAllowNegativeOverride] = useState(false);
 
   const { monedaBaseReportes: cur, tasaCambio: rate } = state.config;
+  const selectedAccount = state.accounts.find((a) => a.id === cuentaId);
+  const usesDifferentCurrency =
+    moneda !== 'NIO' || (metodoPago !== 'Crédito' && selectedAccount?.moneda === 'USD');
+  const effectiveRate = tasaCambio > 0 ? tasaCambio : rate;
   const catMap = useMemo(() => new Map(state.categories.map((c) => [c.id, c])), [state.categories]);
 
   const activeProducts = useMemo(() => {
@@ -90,6 +95,7 @@ export const SalesPosModule: React.FC<Props> = ({ state, applyAction }) => {
     setCart([]);
     setDescuentoNIO(0);
     setCliente('Consumidor Final');
+    setTasaCambio(state.config.tasaCambio);
     setAllowNegativeOverride(false);
   };
 
@@ -99,6 +105,7 @@ export const SalesPosModule: React.FC<Props> = ({ state, applyAction }) => {
     setMetodoPago(s.metodoPago);
     setCuentaId(s.cuentaId || state.accounts[0]?.id || '');
     setMoneda(s.moneda);
+    setTasaCambio(s.tasaCambio || state.config.tasaCambio);
     setDescuentoNIO(s.descuentoNIO || 0);
     setCart(
       s.lineas.map((l) => ({
@@ -119,6 +126,7 @@ export const SalesPosModule: React.FC<Props> = ({ state, applyAction }) => {
       metodoPago,
       cuentaId: metodoPago === 'Crédito' ? undefined : cuentaId,
       moneda,
+      tasaCambio: effectiveRate,
       descuentoNIO,
       fechaVencimiento: metodoPago === 'Crédito' ? fechaVencimiento : undefined,
       allowNegativeStockOverride: allowNegativeOverride,
@@ -412,6 +420,27 @@ export const SalesPosModule: React.FC<Props> = ({ state, applyAction }) => {
                 </div>
               )}
 
+              {usesDifferentCurrency && (
+                <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-2.5 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="font-semibold text-amber-900">
+                      T.C. pactado (C$ por $1)
+                    </label>
+                    <span className="text-[10px] text-amber-700">
+                      Base: C$ {rate.toFixed(4)}
+                    </span>
+                  </div>
+                  <input
+                    type="number"
+                    min="0.01"
+                    step="0.0001"
+                    value={tasaCambio}
+                    onChange={(e) => setTasaCambio(Number(e.target.value))}
+                    className="w-full rounded-lg border border-amber-300 bg-white px-2.5 py-1.5 font-mono text-slate-900"
+                  />
+                </div>
+              )}
+
               <div>
                 <label className="block font-medium text-slate-700 mb-1">Descuento (C$)</label>
                 <input
@@ -440,15 +469,22 @@ export const SalesPosModule: React.FC<Props> = ({ state, applyAction }) => {
           <div className="mt-4 border-t border-slate-200 pt-3 space-y-2">
             <div className="flex justify-between text-xs text-slate-600">
               <span>Subtotal</span>
-              <span>{formatMoney(subtotalNIO, cur, rate)}</span>
+              <span>{formatMoney(subtotalNIO, cur, effectiveRate)}</span>
             </div>
             <div className="flex justify-between text-base font-bold text-slate-900">
               <span>Total a Cobrar</span>
-              <span>{formatMoney(totalNIO, cur, rate)}</span>
+              <span>{formatMoney(totalNIO, cur, effectiveRate)}</span>
             </div>
             <p className="text-right text-[11px] text-slate-500">
-              Equivalente: {formatMoney(totalNIO, cur === 'NIO' ? 'USD' : 'NIO', rate)}
+              Equivalente: {formatMoney(totalNIO, cur === 'NIO' ? 'USD' : 'NIO', effectiveRate)}
+              {usesDifferentCurrency ? ` (T.C. ${effectiveRate})` : ''}
             </p>
+            {metodoPago !== 'Crédito' && selectedAccount && usesDifferentCurrency && (
+              <p className="text-right text-[11px] font-medium text-[#1E3A8A]">
+                Entra a {selectedAccount.nombre}:{' '}
+                {formatMoney(totalNIO, selectedAccount.moneda, effectiveRate)}
+              </p>
+            )}
             <button
               type="submit"
               disabled={cart.length === 0}

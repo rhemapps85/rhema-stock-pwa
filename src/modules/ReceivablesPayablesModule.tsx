@@ -24,13 +24,18 @@ export const ReceivablesPayablesModule: React.FC<Props> = ({ mode, state, applyA
   const [selectedCxP, setSelectedCxP] = useState<Payable | null>(null);
   const [cuentaId, setCuentaId] = useState(state.accounts[0]?.id || '');
   const [moneda, setMoneda] = useState<CurrencyCode>('NIO');
+  const [tasaCambio, setTasaCambio] = useState<number>(state.config.tasaCambio);
   const [monto, setMonto] = useState(0);
   const [referencia, setReferencia] = useState('');
 
   const { monedaBaseReportes: cur, tasaCambio: rate } = state.config;
+  const selectedAccount = state.accounts.find((a) => a.id === cuentaId);
+  const usesDifferentCurrency = moneda !== 'NIO' || selectedAccount?.moneda === 'USD';
+  const effectiveRate = tasaCambio > 0 ? tasaCambio : rate;
 
   const openPaymentModal = (item: Receivable | Payable) => {
     setMoneda('NIO');
+    setTasaCambio(state.config.tasaCambio);
     setMonto(item.saldoPendienteNIO);
     setReferencia('');
     if (isCxC) setSelectedCxC(item as Receivable);
@@ -47,6 +52,7 @@ export const ReceivablesPayablesModule: React.FC<Props> = ({ mode, state, applyA
             fecha: new Date().toISOString(),
             cuentaId,
             moneda,
+            tasaCambio: effectiveRate,
             montoOriginal: monto,
             referencia,
           }),
@@ -61,6 +67,7 @@ export const ReceivablesPayablesModule: React.FC<Props> = ({ mode, state, applyA
             fecha: new Date().toISOString(),
             cuentaId,
             moneda,
+            tasaCambio: effectiveRate,
             montoOriginal: monto,
             referencia,
           }),
@@ -281,6 +288,26 @@ export const ReceivablesPayablesModule: React.FC<Props> = ({ mode, state, applyA
               />
             </div>
           </div>
+          {usesDifferentCurrency && (
+            <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-2.5 space-y-1">
+              <div className="flex items-center justify-between">
+                <label className="font-semibold text-amber-900">
+                  T.C. pactado (C$ por $1)
+                </label>
+                <span className="text-[10px] text-amber-700">
+                  Equiv: {moneda === 'USD' ? `C$ ${(monto * effectiveRate).toFixed(2)}` : `$ ${(monto / effectiveRate).toFixed(2)}`}
+                </span>
+              </div>
+              <input
+                type="number"
+                min="0.01"
+                step="0.0001"
+                value={tasaCambio}
+                onChange={(e) => setTasaCambio(Number(e.target.value))}
+                className="w-full rounded-lg border border-amber-300 bg-white px-2.5 py-1.5 font-mono text-slate-900"
+              />
+            </div>
+          )}
           <div>
             <label className="block font-medium text-slate-700 mb-1">Referencia / Recibo</label>
             <input

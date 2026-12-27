@@ -335,6 +335,7 @@ export function registerPurchase(
     metodoPago: PaymentMethod;
     cuentaId?: string;
     moneda: CurrencyCode;
+    tasaCambio?: number;
     fechaVencimiento?: string;
     gastosAdicionalesNIO?: number;
     notas?: string;
@@ -361,7 +362,8 @@ export function registerPurchase(
     }
   }
 
-  const rate = state.config.tasaCambio;
+  const rate =
+    input.tasaCambio && input.tasaCambio > 0 ? input.tasaCambio : state.config.tasaCambio;
   const gastosAdicionales = Math.max(0, round2(input.gastosAdicionalesNIO || 0));
   const subtotalProductosNIO = round2(
     input.lineas.reduce((acc, l) => acc + round2(l.cantidad * l.costoUnitarioNIO), 0)
@@ -638,6 +640,7 @@ export function updatePurchase(
     metodoPago: PaymentMethod;
     cuentaId?: string;
     moneda: CurrencyCode;
+    tasaCambio?: number;
     fechaVencimiento?: string;
     gastosAdicionalesNIO?: number;
     notas?: string;
@@ -710,6 +713,7 @@ export function registerSale(
     metodoPago: PaymentMethod;
     cuentaId?: string;
     moneda: CurrencyCode;
+    tasaCambio?: number;
     descuentoNIO: number;
     fechaVencimiento?: string;
     pedidoOrigenId?: string;
@@ -729,7 +733,8 @@ export function registerSale(
     return { ok: false, error: 'Selecciona una cuenta/caja para el cobro.', state };
   }
 
-  const rate = state.config.tasaCambio;
+  const rate =
+    input.tasaCambio && input.tasaCambio > 0 ? input.tasaCambio : state.config.tasaCambio;
   let subtotalNIO = 0;
   let costoTotalNIO = 0;
   const saleLines = [];
@@ -920,6 +925,7 @@ export function registerReceivablePayment(
     fecha: string;
     cuentaId: string;
     moneda: CurrencyCode;
+    tasaCambio?: number;
     montoOriginal: number;
     referencia?: string;
     adminOverride?: boolean;
@@ -937,7 +943,9 @@ export function registerReceivablePayment(
     return { ok: false, error: 'El monto del abono debe ser mayor a cero.', state };
   }
 
-  const dual = convertCurrency(input.montoOriginal, input.moneda, state.config.tasaCambio);
+  const rate =
+    input.tasaCambio && input.tasaCambio > 0 ? input.tasaCambio : state.config.tasaCambio;
+  const dual = convertCurrency(input.montoOriginal, input.moneda, rate);
   if (dual.montoNIO > round2(rec.saldoPendienteNIO + 0.01)) {
     return {
       ok: false,
@@ -1021,6 +1029,7 @@ export function registerPayablePayment(
     fecha: string;
     cuentaId: string;
     moneda: CurrencyCode;
+    tasaCambio?: number;
     montoOriginal: number;
     referencia?: string;
     adminOverride?: boolean;
@@ -1038,7 +1047,9 @@ export function registerPayablePayment(
     return { ok: false, error: 'El monto del pago debe ser mayor a cero.', state };
   }
 
-  const dual = convertCurrency(input.montoOriginal, input.moneda, state.config.tasaCambio);
+  const rate =
+    input.tasaCambio && input.tasaCambio > 0 ? input.tasaCambio : state.config.tasaCambio;
+  const dual = convertCurrency(input.montoOriginal, input.moneda, rate);
   if (dual.montoNIO > round2(pay.saldoPendienteNIO + 0.01)) {
     return {
       ok: false,
@@ -1847,6 +1858,7 @@ export function updateSale(
     metodoPago: PaymentMethod;
     cuentaId?: string;
     moneda: CurrencyCode;
+    tasaCambio?: number;
     descuentoNIO: number;
     fechaVencimiento?: string;
     notas?: string;

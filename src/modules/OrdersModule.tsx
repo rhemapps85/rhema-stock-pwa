@@ -3,7 +3,7 @@ import { ArrowRightCircle, Edit2, Plus, Trash2 } from 'lucide-react';
 import { Modal } from '../components/ui/Modal';
 import { createOrder, deleteOrder, registerSale, updateOrder, updateOrderStatus } from '../store/engine';
 import type { ActionResult } from '../store/engine';
-import type { AppState, Order, OrderStatus, PaymentMethod } from '../types/domain';
+import type { AppState, CurrencyCode, Order, OrderStatus, PaymentMethod } from '../types/domain';
 import { formatDateNI, formatMoney } from '../utils/formatters';
 
 interface Props {
@@ -25,6 +25,8 @@ export const OrdersModule: React.FC<Props> = ({ state, applyAction }) => {
   const [convertOrder, setConvertOrder] = useState<Order | null>(null);
   const [metodoPago, setMetodoPago] = useState<PaymentMethod>('Efectivo');
   const [cuentaId, setCuentaId] = useState(state.accounts[0]?.id || '');
+  const [moneda, setMoneda] = useState<CurrencyCode>(state.config.monedaBaseReportes);
+  const [tasaCambio, setTasaCambio] = useState<number>(state.config.tasaCambio);
 
   const [cliente, setCliente] = useState('');
   const [telefono, setTelefono] = useState('');
@@ -37,6 +39,10 @@ export const OrdersModule: React.FC<Props> = ({ state, applyAction }) => {
   >([]);
 
   const { monedaBaseReportes: cur, tasaCambio: rate } = state.config;
+  const selectedAccount = state.accounts.find((a) => a.id === cuentaId);
+  const usesDifferentCurrency =
+    moneda !== 'NIO' || (metodoPago !== 'Crédito' && selectedAccount?.moneda === 'USD');
+  const effectiveRate = tasaCambio > 0 ? tasaCambio : rate;
 
   const addLine = () => {
     const prod = state.products.find((p) => p.id === selectedProdId);
@@ -123,7 +129,8 @@ export const OrdersModule: React.FC<Props> = ({ state, applyAction }) => {
           cliente: convertOrder.cliente,
           metodoPago,
           cuentaId: metodoPago === 'Crédito' ? undefined : cuentaId,
-          moneda: prev.config.monedaBaseReportes,
+          moneda,
+          tasaCambio: effectiveRate,
           descuentoNIO: convertOrder.descuentoNIO,
           pedidoOrigenId: convertOrder.id,
           lineas: convertOrder.lineas.map((l) => ({
@@ -406,17 +413,30 @@ export const OrdersModule: React.FC<Props> = ({ state, applyAction }) => {
         maxWidth="max-w-md"
       >
         <form onSubmit={handleConvertToSale} className="space-y-4 text-xs">
-          <div>
-            <label className="block font-medium text-slate-700 mb-1">Método de Pago</label>
-            <select
-              value={metodoPago}
-              onChange={(e) => setMetodoPago(e.target.value as PaymentMethod)}
-              className="w-full rounded-lg border border-slate-200 px-3 py-2"
-            >
-              <option value="Efectivo">Efectivo</option>
-              <option value="Transferencia">Transferencia</option>
-              <option value="Crédito">Crédito (CxC)</option>
-            </select>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block font-medium text-slate-700 mb-1">Método de Pago</label>
+              <select
+                value={metodoPago}
+                onChange={(e) => setMetodoPago(e.target.value as PaymentMethod)}
+                className="w-full rounded-lg border border-slate-200 px-3 py-2"
+              >
+                <option value="Efectivo">Efectivo</option>
+                <option value="Transferencia">Transferencia</option>
+                <option value="Crédito">Crédito (CxC)</option>
+              </select>
+            </div>
+            <div>
+              <label className="block font-medium text-slate-700 mb-1">Moneda Doc.</label>
+              <select
+                value={moneda}
+                onChange={(e) => setMoneda(e.target.value as CurrencyCode)}
+                className="w-full rounded-lg border border-slate-200 px-3 py-2"
+              >
+                <option value="NIO">Córdobas (C$)</option>
+                <option value="USD">Dólares ($)</option>
+              </select>
+            </div>
           </div>
           {metodoPago !== 'Crédito' && (
             <div>
@@ -434,6 +454,26 @@ export const OrdersModule: React.FC<Props> = ({ state, applyAction }) => {
                     </option>
                   ))}
               </select>
+            </div>
+          )}
+          {usesDifferentCurrency && convertOrder && (
+            <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-2.5 space-y-1">
+              <div className="flex items-center justify-between">
+                <label className="font-semibold text-amber-900">
+                  T.C. pactado (C$ por $1)
+                </label>
+                <span className="text-[10px] text-amber-700">
+                  Equiv: {formatMoney(convertOrder.totalNIO, 'USD', effectiveRate)}
+                </span>
+              </div>
+              <input
+                type="number"
+                min="0.01"
+                step="0.0001"
+                value={tasaCambio}
+                onChange={(e) => setTasaCambio(Number(e.target.value))}
+                className="w-full rounded-lg border border-amber-300 bg-white px-2.5 py-1.5 font-mono text-slate-900"
+              />
             </div>
           )}
           <div className="flex justify-end gap-2 pt-2">

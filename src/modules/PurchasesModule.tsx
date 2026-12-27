@@ -23,6 +23,7 @@ export const PurchasesModule: React.FC<Props> = ({ state, applyAction }) => {
   const [metodoPago, setMetodoPago] = useState<PaymentMethod>('Efectivo');
   const [cuentaId, setCuentaId] = useState(state.accounts[0]?.id || '');
   const [moneda, setMoneda] = useState<CurrencyCode>(state.config.monedaBaseReportes);
+  const [tasaCambio, setTasaCambio] = useState<number>(state.config.tasaCambio);
   const [gastosAdicionalesNIO, setGastosAdicionalesNIO] = useState(0);
   const [fechaVencimiento, setFechaVencimiento] = useState(() => {
     const d = new Date();
@@ -34,6 +35,10 @@ export const PurchasesModule: React.FC<Props> = ({ state, applyAction }) => {
   >([]);
 
   const { monedaBaseReportes: cur, tasaCambio: rate } = state.config;
+  const selectedAccount = state.accounts.find((a) => a.id === cuentaId);
+  const usesDifferentCurrency =
+    moneda !== 'NIO' || (metodoPago !== 'Crédito' && selectedAccount?.moneda === 'USD');
+  const effectiveRate = tasaCambio > 0 ? tasaCambio : rate;
 
   const filteredProducts = useMemo(
     () =>
@@ -67,6 +72,7 @@ export const PurchasesModule: React.FC<Props> = ({ state, applyAction }) => {
     setMetodoPago('Efectivo');
     setCuentaId(state.accounts.find((a) => a.activo)?.id || state.accounts[0]?.id || '');
     setMoneda(state.config.monedaBaseReportes);
+    setTasaCambio(state.config.tasaCambio);
     setGastosAdicionalesNIO(0);
     setLines([]);
     setModalOpen(true);
@@ -78,6 +84,7 @@ export const PurchasesModule: React.FC<Props> = ({ state, applyAction }) => {
     setMetodoPago(p.metodoPago);
     setCuentaId(p.cuentaId || state.accounts.find((a) => a.activo)?.id || '');
     setMoneda(p.moneda);
+    setTasaCambio(p.tasaCambio || state.config.tasaCambio);
     setGastosAdicionalesNIO(p.gastosAdicionalesNIO || 0);
     setLines(
       p.lineas.map((l) => ({
@@ -98,6 +105,7 @@ export const PurchasesModule: React.FC<Props> = ({ state, applyAction }) => {
       metodoPago,
       cuentaId: metodoPago === 'Crédito' ? undefined : cuentaId,
       moneda,
+      tasaCambio: effectiveRate,
       fechaVencimiento: metodoPago === 'Crédito' ? fechaVencimiento : undefined,
       gastosAdicionalesNIO,
       lineas: lines.map((l) => ({
@@ -339,6 +347,30 @@ export const PurchasesModule: React.FC<Props> = ({ state, applyAction }) => {
             </div>
           </div>
 
+          {usesDifferentCurrency && (
+            <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-3 grid grid-cols-1 gap-2 sm:grid-cols-2 items-center">
+              <div>
+                <label className="block font-semibold text-amber-900 mb-1">
+                  Tipo de cambio pactado (C$ por $1)
+                </label>
+                <input
+                  type="number"
+                  min="0.01"
+                  step="0.0001"
+                  value={tasaCambio}
+                  onChange={(e) => setTasaCambio(Number(e.target.value))}
+                  className="w-full rounded-lg border border-amber-300 bg-white px-3 py-1.5 font-mono text-slate-900"
+                />
+              </div>
+              <div className="text-[11px] text-amber-800 space-y-0.5">
+                <p>Tasa base config: C$ {rate.toFixed(4)}</p>
+                <p className="font-semibold">
+                  Equivalente USD: {formatMoney(totalNIO, 'USD', effectiveRate)}
+                </p>
+              </div>
+            </div>
+          )}
+
           {/* Add Line Builder with Category Filter */}
           <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2.5">
             <p className="font-semibold text-slate-700 flex items-center gap-1.5">
@@ -451,16 +483,29 @@ export const PurchasesModule: React.FC<Props> = ({ state, applyAction }) => {
             </div>
             <div className="text-right space-y-1">
               <p className="text-[11px] text-slate-500">
-                Subtotal productos: {formatMoney(subtotalProductosNIO, cur, rate)}
+                Subtotal productos: {formatMoney(subtotalProductosNIO, cur, effectiveRate)}
               </p>
               {gastosAdicionalesNIO > 0 && (
                 <p className="text-[11px] text-amber-700">
-                  + Envío / otros: {formatMoney(gastosAdicionalesNIO, cur, rate)}
+                  + Envío / otros: {formatMoney(gastosAdicionalesNIO, cur, effectiveRate)}
                 </p>
               )}
               <p className="text-sm font-bold text-slate-900">
-                Total Compra: {formatMoney(totalNIO, cur, rate)}
+                Total Compra: {formatMoney(totalNIO, cur, effectiveRate)}
               </p>
+              {usesDifferentCurrency && (
+                <p className="text-[11px] text-slate-600">
+                  Equivalente ({cur === 'NIO' ? 'USD' : 'NIO'}):{' '}
+                  {formatMoney(totalNIO, cur === 'NIO' ? 'USD' : 'NIO', effectiveRate)} (T.C.{' '}
+                  {effectiveRate})
+                </p>
+              )}
+              {metodoPago !== 'Crédito' && selectedAccount && (
+                <p className="text-[11px] font-medium text-[#1E3A8A]">
+                  Sale de {selectedAccount.nombre}:{' '}
+                  {formatMoney(totalNIO, selectedAccount.moneda, effectiveRate)}
+                </p>
+              )}
             </div>
           </div>
 
