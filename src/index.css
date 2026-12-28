@@ -46,3 +46,27 @@ html[data-font-scale="xlarge"] .text-\[11px\] {
 ::-webkit-scrollbar-thumb:hover {
   background: #94A3B8;
 }
+
+@media print {
+  body * {
+    visibility: hidden !important;
+  }
+  #printable-ticket,
+  #printable-ticket * {
+    visibility: visible !important;
+  }
+  #printable-ticket {
+    position: fixed;
+    left: 0;
+    top: 0;
+    width: 100%;
+    max-width: 380px;
+    margin: 0 auto;
+    padding: 12px;
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+}

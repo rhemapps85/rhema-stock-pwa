@@ -338,6 +338,7 @@ export function registerPurchase(
     tasaCambio?: number;
     fechaVencimiento?: string;
     gastosAdicionalesNIO?: number;
+    soporteUrl?: string;
     notas?: string;
     adminOverride?: boolean;
     lineas: Array<{ productoId: string; cantidad: number; costoUnitarioNIO: number }>;
@@ -456,6 +457,7 @@ export function registerPurchase(
     totalUSD: dual.montoUSD,
     estadoPago: input.metodoPago === 'Crédito' ? 'Pendiente' : 'Pagada',
     lineas: purchaseLines,
+    soporteUrl: input.soporteUrl?.trim() || undefined,
     notas: input.notas,
     usuario: state.config.usuarioActual,
   };
@@ -646,6 +648,7 @@ export function updatePurchase(
     tasaCambio?: number;
     fechaVencimiento?: string;
     gastosAdicionalesNIO?: number;
+    soporteUrl?: string;
     notas?: string;
     adminOverride?: boolean;
     lineas: Array<{ productoId: string; cantidad: number; costoUnitarioNIO: number }>;

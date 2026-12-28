@@ -123,6 +123,7 @@ export interface Purchase {
   totalUSD: number;
   estadoPago: 'Pagada' | 'Pendiente' | 'Parcial';
   lineas: PurchaseLine[];
+  soporteUrl?: string;
   notas?: string;
   usuario: string;
 }

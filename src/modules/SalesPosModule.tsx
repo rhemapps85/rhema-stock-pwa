@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, Minus, Plus, Search, ShoppingCart, Trash2, Truck, X } from 'lucide-react';
+import { SaleTicketModal } from '../components/SaleTicketModal';
 import { Modal } from '../components/ui/Modal';
 import { registerSale, updateSale, upsertCategory, upsertContact } from '../store/engine';
 import type { ActionResult } from '../store/engine';
@@ -27,6 +28,7 @@ export const SalesPosModule: React.FC<Props> = ({
   onClearSaleToEdit,
 }) => {
   const [editingSale, setEditingSale] = useState<Sale | null>(null);
+  const [ticketSale, setTicketSale] = useState<Sale | null>(null);
   const [newClientOpen, setNewClientOpen] = useState(false);
   const [newClientForm, setNewClientForm] = useState({ nombre: '', telefono: '', direccion: '' });
   const [newCatOpen, setNewCatOpen] = useState(false);
@@ -170,16 +172,26 @@ export const SalesPosModule: React.FC<Props> = ({
       })),
     };
 
+    let savedSale: Sale | null = null;
     const ok = editingSale
-      ? applyAction(
-          (prev) => updateSale(prev, editingSale.id, payload),
-          `Venta ${editingSale.numero} actualizada.`
-        )
-      : applyAction(
-          (prev) => registerSale(prev, payload),
-          'Venta registrada correctamente.'
-        );
-    if (ok) resetCart();
+      ? applyAction((prev) => {
+          const res = updateSale(prev, editingSale.id, payload);
+          if (res.ok) {
+            savedSale = res.state.sales.find((s) => s.id === editingSale.id) || null;
+          }
+          return res;
+        }, `Venta ${editingSale.numero} actualizada.`)
+      : applyAction((prev) => {
+          const res = registerSale(prev, payload);
+          if (res.ok) {
+            savedSale = res.state.sales[0] || null;
+          }
+          return res;
+        }, 'Venta registrada correctamente.');
+    if (ok) {
+      resetCart();
+      if (savedSale) setTicketSale(savedSale);
+    }
   };
 
   return (
@@ -784,6 +796,13 @@ export const SalesPosModule: React.FC<Props> = ({
           </div>
         </form>
       </Modal>
+
+      <SaleTicketModal
+        sale={ticketSale}
+        businessName={state.config.nombreNegocio}
+        accounts={state.accounts}
+        onClose={() => setTicketSale(null)}
+      />
     </div>
   );
 };

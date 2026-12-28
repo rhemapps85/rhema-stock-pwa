@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { Edit2, Eye, History, Search, Trash2 } from 'lucide-react';
+import { Edit2, Eye, History, Printer, Search, Trash2 } from 'lucide-react';
+import { SaleTicketModal } from '../components/SaleTicketModal';
 import { Modal } from '../components/ui/Modal';
 import { cancelSale } from '../store/engine';
 import type { ActionResult } from '../store/engine';
@@ -17,6 +18,7 @@ export const SalesHistoryModule: React.FC<Props> = ({ state, applyAction, onEdit
   const [metodoFilter, setMetodoFilter] = useState<string>('ALL');
   const [estadoFilter, setEstadoFilter] = useState<string>('ALL');
   const [viewingSale, setViewingSale] = useState<Sale | null>(null);
+  const [ticketSale, setTicketSale] = useState<Sale | null>(null);
 
   const { monedaBaseReportes: cur, tasaCambio: rate } = state.config;
 
@@ -164,6 +166,14 @@ export const SalesHistoryModule: React.FC<Props> = ({ state, applyAction, onEdit
                       </button>
                       <button
                         type="button"
+                        onClick={() => setTicketSale(s)}
+                        className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
+                        title="Ver / imprimir ticket"
+                      >
+                        <Printer className="h-3 w-3" /> Ticket
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => onEditSale(s)}
                         className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
                         title="Editar venta en POS"
@@ -308,7 +318,18 @@ export const SalesHistoryModule: React.FC<Props> = ({ state, applyAction, onEdit
               </p>
             )}
 
-            <div className="flex justify-end">
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const s = viewingSale;
+                  setViewingSale(null);
+                  setTicketSale(s);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3.5 py-2 font-semibold text-[#1E3A8A] hover:bg-blue-50"
+              >
+                <Printer className="h-3.5 w-3.5" /> Ver Ticket
+              </button>
               <button
                 type="button"
                 onClick={() => setViewingSale(null)}
@@ -320,6 +341,13 @@ export const SalesHistoryModule: React.FC<Props> = ({ state, applyAction, onEdit
           </div>
         )}
       </Modal>
+
+      <SaleTicketModal
+        sale={ticketSale}
+        businessName={state.config.nombreNegocio}
+        accounts={state.accounts}
+        onClose={() => setTicketSale(null)}
+      />
     </div>
   );
 };
