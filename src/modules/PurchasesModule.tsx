@@ -1,7 +1,13 @@
 import React, { useMemo, useState } from 'react';
 import { Edit2, Eye, Plus, ShoppingBag, Trash2 } from 'lucide-react';
 import { Modal } from '../components/ui/Modal';
-import { cancelPurchase, registerPurchase, updatePurchase } from '../store/engine';
+import {
+  cancelPurchase,
+  registerPurchase,
+  updatePurchase,
+  upsertCategory,
+  upsertContact,
+} from '../store/engine';
 import type { ActionResult } from '../store/engine';
 import type { AppState, CurrencyCode, PaymentMethod, Purchase } from '../types/domain';
 import { formatDateTimeNI, formatMoney, round2 } from '../utils/formatters';
@@ -15,6 +21,15 @@ export const PurchasesModule: React.FC<Props> = ({ state, applyAction }) => {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingPurchase, setEditingPurchase] = useState<Purchase | null>(null);
   const [viewingPurchase, setViewingPurchase] = useState<Purchase | null>(null);
+  const [newSupplierOpen, setNewSupplierOpen] = useState(false);
+  const [newSupplierForm, setNewSupplierForm] = useState({ nombre: '', telefono: '', direccion: '' });
+  const [newCatOpen, setNewCatOpen] = useState(false);
+  const [newCatForm, setNewCatForm] = useState({
+    nombre: '',
+    prefijoSku: '',
+    stockMinimoDefault: 5,
+    permitirVentaSinStock: false,
+  });
   const [catFilter, setCatFilter] = useState('ALL');
   const [selectedProdId, setSelectedProdId] = useState('');
   const [qty, setQty] = useState(10);
@@ -273,24 +288,32 @@ export const PurchasesModule: React.FC<Props> = ({ state, applyAction }) => {
             <div className="sm:col-span-2">
               <div className="flex items-center justify-between mb-1">
                 <label className="font-medium text-slate-700">Proveedor *</label>
-                {(state.contacts || []).some((c) => c.activo && c.tipo !== 'Cliente') && (
-                  <select
-                    value=""
-                    onChange={(e) => {
-                      if (e.target.value) setProveedor(e.target.value);
-                    }}
-                    className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] text-[#1E3A8A]"
-                  >
-                    <option value="">Elegir proveedor guardado...</option>
-                    {(state.contacts || [])
-                      .filter((c) => c.activo && c.tipo !== 'Cliente')
-                      .map((c) => (
-                        <option key={c.id} value={c.nombre}>
-                          {c.nombre}
-                        </option>
-                      ))}
-                  </select>
-                )}
+                <select
+                  value=""
+                  onChange={(e) => {
+                    if (e.target.value === '__NEW_SUPPLIER__') {
+                      setNewSupplierForm({
+                        nombre: proveedor.trim(),
+                        telefono: '',
+                        direccion: '',
+                      });
+                      setNewSupplierOpen(true);
+                    } else if (e.target.value) {
+                      setProveedor(e.target.value);
+                    }
+                  }}
+                  className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] text-[#1E3A8A]"
+                >
+                  <option value="">Elegir o crear proveedor...</option>
+                  {(state.contacts || [])
+                    .filter((c) => c.activo && c.tipo !== 'Cliente')
+                    .map((c) => (
+                      <option key={c.id} value={c.nombre}>
+                        {c.nombre}
+                      </option>
+                    ))}
+                  <option value="__NEW_SUPPLIER__">+ Nuevo proveedor...</option>
+                </select>
               </div>
               <input
                 required
@@ -389,6 +412,16 @@ export const PurchasesModule: React.FC<Props> = ({ state, applyAction }) => {
               <select
                 value={catFilter}
                 onChange={(e) => {
+                  if (e.target.value === '__NEW_CATEGORY__') {
+                    setNewCatForm({
+                      nombre: '',
+                      prefijoSku: '',
+                      stockMinimoDefault: 5,
+                      permitirVentaSinStock: false,
+                    });
+                    setNewCatOpen(true);
+                    return;
+                  }
                   setCatFilter(e.target.value);
                   setSelectedProdId('');
                 }}
@@ -400,6 +433,7 @@ export const PurchasesModule: React.FC<Props> = ({ state, applyAction }) => {
                     {c.nombre}
                   </option>
                 ))}
+                <option value="__NEW_CATEGORY__">+ Nueva categoría...</option>
               </select>
               <select
                 value={selectedProdId}
@@ -685,6 +719,187 @@ export const PurchasesModule: React.FC<Props> = ({ state, applyAction }) => {
             </div>
           </div>
         )}
+      </Modal>
+
+      {/* Quick Create Supplier Modal */}
+      <Modal
+        open={newSupplierOpen}
+        onClose={() => setNewSupplierOpen(false)}
+        title="Nuevo Proveedor"
+        subtitle="Se guardará en el directorio y quedará seleccionado en la compra"
+        maxWidth="max-w-md"
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const ok = applyAction(
+              (prev) =>
+                upsertContact(prev, {
+                  tipo: 'Proveedor',
+                  nombre: newSupplierForm.nombre,
+                  telefono: newSupplierForm.telefono,
+                  direccion: newSupplierForm.direccion,
+                  activo: true,
+                }),
+              `Proveedor "${newSupplierForm.nombre.trim()}" creado.`
+            );
+            if (ok) {
+              setProveedor(newSupplierForm.nombre.trim());
+              setNewSupplierOpen(false);
+            }
+          }}
+          className="space-y-3 text-xs"
+        >
+          <div>
+            <label className="block font-medium text-slate-700 mb-1">Nombre *</label>
+            <input
+              required
+              autoFocus
+              value={newSupplierForm.nombre}
+              onChange={(e) => setNewSupplierForm((f) => ({ ...f, nombre: e.target.value }))}
+              placeholder="Ej. Distribuidora Central S.A."
+              className="w-full rounded-lg border border-slate-200 px-3 py-2"
+            />
+          </div>
+          <div>
+            <label className="block font-medium text-slate-700 mb-1">Teléfono</label>
+            <input
+              value={newSupplierForm.telefono}
+              onChange={(e) => setNewSupplierForm((f) => ({ ...f, telefono: e.target.value }))}
+              placeholder="Ej. 8888-0000"
+              className="w-full rounded-lg border border-slate-200 px-3 py-2"
+            />
+          </div>
+          <div>
+            <label className="block font-medium text-slate-700 mb-1">Dirección</label>
+            <input
+              value={newSupplierForm.direccion}
+              onChange={(e) => setNewSupplierForm((f) => ({ ...f, direccion: e.target.value }))}
+              placeholder="Opcional"
+              className="w-full rounded-lg border border-slate-200 px-3 py-2"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setNewSupplierOpen(false)}
+              className="rounded-lg border border-slate-200 px-4 py-2"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              className="rounded-lg bg-[#1E3A8A] px-4 py-2 font-semibold text-white"
+            >
+              Guardar Proveedor
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Quick Create Category Modal */}
+      <Modal
+        open={newCatOpen}
+        onClose={() => setNewCatOpen(false)}
+        title="Nueva Categoría"
+        subtitle="Se agregará al catálogo sin salir de Compras"
+        maxWidth="max-w-md"
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const prefix =
+              newCatForm.prefijoSku.trim() ||
+              newCatForm.nombre.trim().replace(/[^a-zA-Z0-9]/g, '').slice(0, 3).toUpperCase() ||
+              'CAT';
+            let createdId = '';
+            const ok = applyAction((prev) => {
+              const res = upsertCategory(prev, {
+                nombre: newCatForm.nombre,
+                prefijoSku: prefix,
+                descripcion: '',
+                categoriaPadreId: null,
+                color: '#1E3A8A',
+                stockMinimoDefault: newCatForm.stockMinimoDefault,
+                permitirVentaSinStock: newCatForm.permitirVentaSinStock,
+                estado: 'Activa',
+              });
+              if (res.ok) {
+                const last = res.state.categories[res.state.categories.length - 1];
+                if (last) createdId = last.id;
+              }
+              return res;
+            }, `Categoría "${newCatForm.nombre.trim()}" creada.`);
+            if (ok) {
+              if (createdId) setCatFilter(createdId);
+              setSelectedProdId('');
+              setNewCatOpen(false);
+            }
+          }}
+          className="space-y-3 text-xs"
+        >
+          <div className="grid grid-cols-3 gap-3">
+            <div className="col-span-2">
+              <label className="block font-medium text-slate-700 mb-1">Nombre *</label>
+              <input
+                required
+                autoFocus
+                value={newCatForm.nombre}
+                onChange={(e) => setNewCatForm((f) => ({ ...f, nombre: e.target.value }))}
+                placeholder="Ej. Bebidas Frías"
+                className="w-full rounded-lg border border-slate-200 px-3 py-2"
+              />
+            </div>
+            <div>
+              <label className="block font-medium text-slate-700 mb-1">Prefijo SKU *</label>
+              <input
+                value={newCatForm.prefijoSku}
+                onChange={(e) =>
+                  setNewCatForm((f) => ({ ...f, prefijoSku: e.target.value.toUpperCase() }))
+                }
+                placeholder="BEB"
+                className="w-full rounded-lg border border-slate-200 px-3 py-2 uppercase"
+              />
+            </div>
+          </div>
+          <div>
+            <label className="block font-medium text-slate-700 mb-1">Stock mínimo por defecto</label>
+            <input
+              type="number"
+              min="0"
+              value={newCatForm.stockMinimoDefault}
+              onChange={(e) =>
+                setNewCatForm((f) => ({ ...f, stockMinimoDefault: Number(e.target.value) }))
+              }
+              className="w-full rounded-lg border border-slate-200 px-3 py-2"
+            />
+          </div>
+          <label className="flex items-center gap-2 text-slate-700">
+            <input
+              type="checkbox"
+              checked={newCatForm.permitirVentaSinStock}
+              onChange={(e) =>
+                setNewCatForm((f) => ({ ...f, permitirVentaSinStock: e.target.checked }))
+              }
+            />
+            Permitir venta sin stock en esta categoría
+          </label>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setNewCatOpen(false)}
+              className="rounded-lg border border-slate-200 px-4 py-2"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              className="rounded-lg bg-[#1E3A8A] px-4 py-2 font-semibold text-white"
+            >
+              Guardar Categoría
+            </button>
+          </div>
+        </form>
       </Modal>
     </div>
   );

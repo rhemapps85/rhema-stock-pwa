@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, Minus, Plus, Search, ShoppingCart, Trash2, Truck, X } from 'lucide-react';
-import { registerSale, updateSale } from '../store/engine';
+import { Modal } from '../components/ui/Modal';
+import { registerSale, updateSale, upsertCategory, upsertContact } from '../store/engine';
 import type { ActionResult } from '../store/engine';
 import type { AppState, CurrencyCode, PaymentMethod, Sale } from '../types/domain';
 import { formatMoney, getAvailableStock, round2 } from '../utils/formatters';
@@ -26,6 +27,15 @@ export const SalesPosModule: React.FC<Props> = ({
   onClearSaleToEdit,
 }) => {
   const [editingSale, setEditingSale] = useState<Sale | null>(null);
+  const [newClientOpen, setNewClientOpen] = useState(false);
+  const [newClientForm, setNewClientForm] = useState({ nombre: '', telefono: '', direccion: '' });
+  const [newCatOpen, setNewCatOpen] = useState(false);
+  const [newCatForm, setNewCatForm] = useState({
+    nombre: '',
+    prefijoSku: '',
+    stockMinimoDefault: 5,
+    permitirVentaSinStock: false,
+  });
   const [catTab, setCatTab] = useState<string>('ALL');
   const [search, setSearch] = useState('');
   const [cart, setCart] = useState<CartLine[]>([]);
@@ -221,6 +231,21 @@ export const SalesPosModule: React.FC<Props> = ({
                     {c.nombre}
                   </button>
                 ))}
+              <button
+                type="button"
+                onClick={() => {
+                  setNewCatForm({
+                    nombre: '',
+                    prefijoSku: '',
+                    stockMinimoDefault: 5,
+                    permitirVentaSinStock: false,
+                  });
+                  setNewCatOpen(true);
+                }}
+                className="inline-flex items-center gap-1 rounded-full border border-dashed border-[#1E3A8A]/40 bg-blue-50/50 px-3 py-1 text-[11px] font-semibold text-[#1E3A8A] hover:bg-blue-100/70 transition-colors"
+              >
+                <Plus className="h-3 w-3" /> Nueva cat.
+              </button>
             </div>
           </div>
 
@@ -359,25 +384,33 @@ export const SalesPosModule: React.FC<Props> = ({
               <div>
                 <div className="flex items-center justify-between mb-1">
                   <label className="font-medium text-slate-700">Cliente</label>
-                  {(state.contacts || []).some((c) => c.activo && c.tipo !== 'Proveedor') && (
-                    <select
-                      value=""
-                      onChange={(e) => {
-                        if (e.target.value) setCliente(e.target.value);
-                      }}
-                      className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] text-[#1E3A8A]"
-                    >
-                      <option value="">Elegir cliente guardado...</option>
-                      <option value="Consumidor Final">Consumidor Final</option>
-                      {(state.contacts || [])
-                        .filter((c) => c.activo && c.tipo !== 'Proveedor')
-                        .map((c) => (
-                          <option key={c.id} value={c.nombre}>
-                            {c.nombre}
-                          </option>
-                        ))}
-                    </select>
-                  )}
+                  <select
+                    value=""
+                    onChange={(e) => {
+                      if (e.target.value === '__NEW_CLIENT__') {
+                        setNewClientForm({
+                          nombre: cliente === 'Consumidor Final' ? '' : cliente.trim(),
+                          telefono: '',
+                          direccion: '',
+                        });
+                        setNewClientOpen(true);
+                      } else if (e.target.value) {
+                        setCliente(e.target.value);
+                      }
+                    }}
+                    className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] text-[#1E3A8A]"
+                  >
+                    <option value="">Elegir o crear cliente...</option>
+                    <option value="Consumidor Final">Consumidor Final</option>
+                    {(state.contacts || [])
+                      .filter((c) => c.activo && c.tipo !== 'Proveedor')
+                      .map((c) => (
+                        <option key={c.id} value={c.nombre}>
+                          {c.nombre}
+                        </option>
+                      ))}
+                    <option value="__NEW_CLIENT__">+ Nuevo cliente...</option>
+                  </select>
                 </div>
                 <input
                   value={cliente}
@@ -568,6 +601,189 @@ export const SalesPosModule: React.FC<Props> = ({
           </div>
         </form>
       </div>
+
+      {/* Quick Create Client Modal */}
+      <Modal
+        open={newClientOpen}
+        onClose={() => setNewClientOpen(false)}
+        title="Nuevo Cliente"
+        subtitle="Se guardará en el directorio y quedará seleccionado en la venta"
+        maxWidth="max-w-md"
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const ok = applyAction(
+              (prev) =>
+                upsertContact(prev, {
+                  tipo: 'Cliente',
+                  nombre: newClientForm.nombre,
+                  telefono: newClientForm.telefono,
+                  direccion: newClientForm.direccion,
+                  activo: true,
+                }),
+              `Cliente "${newClientForm.nombre.trim()}" creado.`
+            );
+            if (ok) {
+              setCliente(newClientForm.nombre.trim());
+              if (hasDelivery && !deliveryDireccion.trim() && newClientForm.direccion.trim()) {
+                setDeliveryDireccion(newClientForm.direccion.trim());
+              }
+              setNewClientOpen(false);
+            }
+          }}
+          className="space-y-3 text-xs"
+        >
+          <div>
+            <label className="block font-medium text-slate-700 mb-1">Nombre *</label>
+            <input
+              required
+              autoFocus
+              value={newClientForm.nombre}
+              onChange={(e) => setNewClientForm((f) => ({ ...f, nombre: e.target.value }))}
+              placeholder="Ej. María José López"
+              className="w-full rounded-lg border border-slate-200 px-3 py-2"
+            />
+          </div>
+          <div>
+            <label className="block font-medium text-slate-700 mb-1">Teléfono</label>
+            <input
+              value={newClientForm.telefono}
+              onChange={(e) => setNewClientForm((f) => ({ ...f, telefono: e.target.value }))}
+              placeholder="Ej. 8888-0000"
+              className="w-full rounded-lg border border-slate-200 px-3 py-2"
+            />
+          </div>
+          <div>
+            <label className="block font-medium text-slate-700 mb-1">Dirección</label>
+            <input
+              value={newClientForm.direccion}
+              onChange={(e) => setNewClientForm((f) => ({ ...f, direccion: e.target.value }))}
+              placeholder="Opcional"
+              className="w-full rounded-lg border border-slate-200 px-3 py-2"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setNewClientOpen(false)}
+              className="rounded-lg border border-slate-200 px-4 py-2"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              className="rounded-lg bg-[#1E3A8A] px-4 py-2 font-semibold text-white"
+            >
+              Guardar Cliente
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Quick Create Category Modal */}
+      <Modal
+        open={newCatOpen}
+        onClose={() => setNewCatOpen(false)}
+        title="Nueva Categoría"
+        subtitle="Se agregará al catálogo sin salir del POS"
+        maxWidth="max-w-md"
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const prefix =
+              newCatForm.prefijoSku.trim() ||
+              newCatForm.nombre.trim().replace(/[^a-zA-Z0-9]/g, '').slice(0, 3).toUpperCase() ||
+              'CAT';
+            let createdId = '';
+            const ok = applyAction((prev) => {
+              const res = upsertCategory(prev, {
+                nombre: newCatForm.nombre,
+                prefijoSku: prefix,
+                descripcion: '',
+                categoriaPadreId: null,
+                color: '#1E3A8A',
+                stockMinimoDefault: newCatForm.stockMinimoDefault,
+                permitirVentaSinStock: newCatForm.permitirVentaSinStock,
+                estado: 'Activa',
+              });
+              if (res.ok) {
+                const last = res.state.categories[res.state.categories.length - 1];
+                if (last) createdId = last.id;
+              }
+              return res;
+            }, `Categoría "${newCatForm.nombre.trim()}" creada.`);
+            if (ok) {
+              if (createdId) setCatTab(createdId);
+              setNewCatOpen(false);
+            }
+          }}
+          className="space-y-3 text-xs"
+        >
+          <div className="grid grid-cols-3 gap-3">
+            <div className="col-span-2">
+              <label className="block font-medium text-slate-700 mb-1">Nombre *</label>
+              <input
+                required
+                autoFocus
+                value={newCatForm.nombre}
+                onChange={(e) => setNewCatForm((f) => ({ ...f, nombre: e.target.value }))}
+                placeholder="Ej. Bebidas Frías"
+                className="w-full rounded-lg border border-slate-200 px-3 py-2"
+              />
+            </div>
+            <div>
+              <label className="block font-medium text-slate-700 mb-1">Prefijo SKU *</label>
+              <input
+                value={newCatForm.prefijoSku}
+                onChange={(e) =>
+                  setNewCatForm((f) => ({ ...f, prefijoSku: e.target.value.toUpperCase() }))
+                }
+                placeholder="BEB"
+                className="w-full rounded-lg border border-slate-200 px-3 py-2 uppercase"
+              />
+            </div>
+          </div>
+          <div>
+            <label className="block font-medium text-slate-700 mb-1">Stock mínimo por defecto</label>
+            <input
+              type="number"
+              min="0"
+              value={newCatForm.stockMinimoDefault}
+              onChange={(e) =>
+                setNewCatForm((f) => ({ ...f, stockMinimoDefault: Number(e.target.value) }))
+              }
+              className="w-full rounded-lg border border-slate-200 px-3 py-2"
+            />
+          </div>
+          <label className="flex items-center gap-2 text-slate-700">
+            <input
+              type="checkbox"
+              checked={newCatForm.permitirVentaSinStock}
+              onChange={(e) =>
+                setNewCatForm((f) => ({ ...f, permitirVentaSinStock: e.target.checked }))
+              }
+            />
+            Permitir venta sin stock en esta categoría
+          </label>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setNewCatOpen(false)}
+              className="rounded-lg border border-slate-200 px-4 py-2"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              className="rounded-lg bg-[#1E3A8A] px-4 py-2 font-semibold text-white"
+            >
+              Guardar Categoría
+            </button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 };
