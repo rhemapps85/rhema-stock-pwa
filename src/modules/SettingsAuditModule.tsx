@@ -1,14 +1,17 @@
 import React, { useRef, useState } from 'react';
-import { Cloud, Download, RefreshCw, ShieldCheck, Sparkles, Trash2, Upload, Users } from 'lucide-react';
+import { Cloud, Download, Moon, RefreshCw, ShieldCheck, Sparkles, Sun, Trash2, Upload, Users } from 'lucide-react';
 import type { AppState, BusinessConfig, CurrencyCode, UserRole } from '../types/domain';
 import { FONT_SCALE_OPTIONS, type FontScale } from '../utils/fontScale';
 import { formatDateTimeNI } from '../utils/formatters';
+import type { ThemeMode } from '../utils/theme';
 
 interface Props {
   state: AppState;
   syncing: boolean;
   fontScale: FontScale;
   onFontScaleChange: (scale: FontScale) => void;
+  theme: ThemeMode;
+  onThemeChange: (theme: ThemeMode) => void;
   updateConfig: (partial: Partial<BusinessConfig>) => void;
   loadPaletasDemo: (name?: string) => void;
   startBlankBusiness: (name: string) => void;
@@ -22,6 +25,8 @@ export const SettingsAuditModule: React.FC<Props> = ({
   syncing,
   fontScale,
   onFontScaleChange,
+  theme,
+  onThemeChange,
   updateConfig,
   loadPaletasDemo,
   startBlankBusiness,
@@ -189,6 +194,35 @@ export const SettingsAuditModule: React.FC<Props> = ({
                     {opt.shortLabel} · {opt.label.split(' ')[0]}
                   </button>
                 ))}
+              </div>
+            </div>
+            <div>
+              <label className="block font-medium text-slate-700 mb-1.5">
+                Tema visual en este dispositivo
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => onThemeChange('light')}
+                  className={`inline-flex items-center justify-center gap-1.5 rounded-lg border px-3 py-2 font-semibold transition-colors ${
+                    theme === 'light'
+                      ? 'border-[#1E3A8A] bg-[#1E3A8A] text-white'
+                      : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  <Sun className="h-3.5 w-3.5" /> Tema Claro
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onThemeChange('dark')}
+                  className={`inline-flex items-center justify-center gap-1.5 rounded-lg border px-3 py-2 font-semibold transition-colors ${
+                    theme === 'dark'
+                      ? 'border-[#1E3A8A] bg-[#1E3A8A] text-white'
+                      : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  <Moon className="h-3.5 w-3.5" /> Tema Oscuro
+                </button>
               </div>
             </div>
             <button

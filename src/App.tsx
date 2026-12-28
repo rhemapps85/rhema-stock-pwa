@@ -9,11 +9,13 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  Moon,
   Receipt,
   RefreshCw,
   Settings,
   ShoppingBag,
   ShoppingCart,
+  Sun,
   Users,
   Wallet,
   Wifi,
@@ -38,6 +40,7 @@ import {
   loadFontScale,
   type FontScale,
 } from './utils/fontScale';
+import { applyTheme, loadTheme, type ThemeMode } from './utils/theme';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -81,10 +84,15 @@ export function App() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [fontScale, setFontScale] = useState<FontScale>(() => loadFontScale());
+  const [theme, setTheme] = useState<ThemeMode>(() => loadTheme());
 
   useEffect(() => {
     applyFontScale(fontScale);
   }, [fontScale]);
+
+  useEffect(() => {
+    applyTheme(theme);
+  }, [theme]);
 
   useEffect(() => {
     const handler = (e: Event) => {
@@ -218,6 +226,27 @@ export function App() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {/* Theme Switcher */}
+            <button
+              type="button"
+              onClick={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+              title={theme === 'dark' ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro'}
+              aria-label={theme === 'dark' ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro'}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 transition-colors"
+            >
+              {theme === 'dark' ? (
+                <>
+                  <Sun className="h-3.5 w-3.5 text-amber-400" />
+                  <span className="hidden sm:inline">Claro</span>
+                </>
+              ) : (
+                <>
+                  <Moon className="h-3.5 w-3.5 text-[#1E3A8A]" />
+                  <span className="hidden sm:inline">Oscuro</span>
+                </>
+              )}
+            </button>
+
             {/* Font Size Switcher (Accessibility) */}
             <div
               className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px] font-semibold"
@@ -400,6 +429,8 @@ export function App() {
               syncing={syncing}
               fontScale={fontScale}
               onFontScaleChange={setFontScale}
+              theme={theme}
+              onThemeChange={setTheme}
               updateConfig={updateConfig}
               loadPaletasDemo={loadPaletasDemo}
               startBlankBusiness={startBlankBusiness}
