@@ -15,6 +15,7 @@ import {
   Settings,
   ShoppingBag,
   ShoppingCart,
+  Sliders,
   Sun,
   Users,
   Wallet,
@@ -27,6 +28,7 @@ import { ContactsModule } from './modules/ContactsModule';
 import { DashboardModule } from './modules/DashboardModule';
 import { InventoryModule } from './modules/InventoryModule';
 import { OrdersModule } from './modules/OrdersModule';
+import { ParametrizationModule } from './modules/ParametrizationModule';
 import { PurchasesModule } from './modules/PurchasesModule';
 import { ReceivablesPayablesModule } from './modules/ReceivablesPayablesModule';
 import { SalesHistoryModule } from './modules/SalesHistoryModule';
@@ -58,6 +60,7 @@ const NAV_ITEMS = [
   { id: 'cashflow', label: 'Caja, Gastos e Ingresos', icon: Wallet },
   { id: 'cxc', label: 'Cuentas por Cobrar', icon: CreditCard },
   { id: 'cxp', label: 'Cuentas por Pagar', icon: Receipt },
+  { id: 'parametrization', label: 'Parametrización', icon: Sliders },
   { id: 'settings', label: 'Configuración y Auditoría', icon: Settings },
 ];
 
@@ -422,6 +425,13 @@ export function App() {
           )}
           {activeTab === 'cxp' && (
             <ReceivablesPayablesModule mode="cxp" state={state} applyAction={applyAction} />
+          )}
+          {activeTab === 'parametrization' && (
+            <ParametrizationModule
+              state={state}
+              applyAction={applyAction}
+              updateConfig={updateConfig}
+            />
           )}
           {activeTab === 'settings' && (
             <SettingsAuditModule

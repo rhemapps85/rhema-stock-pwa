@@ -1,0 +1,560 @@
+import React, { useState } from 'react';
+import {
+  Building2,
+  Edit2,
+  Landmark,
+  Plus,
+  Sliders,
+  Tag,
+  Trash2,
+  Users,
+} from 'lucide-react';
+import { Modal } from '../components/ui/Modal';
+import { upsertAccount } from '../store/engine';
+import type { ActionResult } from '../store/engine';
+import type {
+  AccountFund,
+  AppState,
+  BusinessConfig,
+  CurrencyCode,
+  UserRole,
+} from '../types/domain';
+
+interface Props {
+  state: AppState;
+  applyAction: (fn: (prev: AppState) => ActionResult, msg?: string) => boolean;
+  updateConfig: (partial: Partial<BusinessConfig>) => void;
+}
+
+export const ParametrizationModule: React.FC<Props> = ({
+  state,
+  applyAction,
+  updateConfig,
+}) => {
+  // General business params
+  const [nombreNegocio, setNombreNegocio] = useState(state.config.nombreNegocio);
+  const [tasaCambio, setTasaCambio] = useState(state.config.tasaCambio);
+
+  // Authorized users
+  const [memberEmail, setMemberEmail] = useState('');
+  const [memberRole, setMemberRole] = useState<UserRole>('Operador');
+
+  // Expense & Income rubros
+  const [newGastoRubro, setNewGastoRubro] = useState('');
+  const [newIngresoRubro, setNewIngresoRubro] = useState('');
+
+  // Account modal
+  const [accountModalOpen, setAccountModalOpen] = useState(false);
+  const [editingAccount, setEditingAccount] = useState<AccountFund | null>(null);
+  const [accountForm, setAccountForm] = useState({
+    nombre: '',
+    tipo: 'Caja' as AccountFund['tipo'],
+    moneda: 'NIO' as CurrencyCode,
+    saldoInicial: 0,
+    activo: true,
+  });
+
+  const openNewAccount = () => {
+    setEditingAccount(null);
+    setAccountForm({
+      nombre: '',
+      tipo: 'Caja',
+      moneda: 'NIO',
+      saldoInicial: 0,
+      activo: true,
+    });
+    setAccountModalOpen(true);
+  };
+
+  const openEditAccount = (acc: AccountFund) => {
+    setEditingAccount(acc);
+    setAccountForm({
+      nombre: acc.nombre,
+      tipo: acc.tipo,
+      moneda: acc.moneda,
+      saldoInicial: acc.saldoActual,
+      activo: acc.activo,
+    });
+    setAccountModalOpen(true);
+  };
+
+  const handleSaveAccount = (e: React.FormEvent) => {
+    e.preventDefault();
+    const ok = applyAction(
+      (prev) =>
+        upsertAccount(prev, {
+          id: editingAccount?.id,
+          nombre: accountForm.nombre,
+          tipo: accountForm.tipo,
+          moneda: accountForm.moneda,
+          saldoInicial: accountForm.saldoInicial,
+          activo: accountForm.activo,
+        }),
+      editingAccount ? 'Cuenta actualizada.' : 'Cuenta creada correctamente.'
+    );
+    if (ok) setAccountModalOpen(false);
+  };
+
+  const addGastoRubro = (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = newGastoRubro.trim();
+    if (!clean) return;
+    if (state.config.rubrosGasto.some((r) => r.toLowerCase() === clean.toLowerCase())) {
+      return;
+    }
+    updateConfig({ rubrosGasto: [...state.config.rubrosGasto, clean] });
+    setNewGastoRubro('');
+  };
+
+  const removeGastoRubro = (rubro: string) => {
+    updateConfig({
+      rubrosGasto: state.config.rubrosGasto.filter((r) => r !== rubro),
+    });
+  };
+
+  const addIngresoRubro = (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = newIngresoRubro.trim();
+    if (!clean) return;
+    if (state.config.rubrosIngreso.some((r) => r.toLowerCase() === clean.toLowerCase())) {
+      return;
+    }
+    updateConfig({ rubrosIngreso: [...state.config.rubrosIngreso, clean] });
+    setNewIngresoRubro('');
+  };
+
+  const removeIngresoRubro = (rubro: string) => {
+    updateConfig({
+      rubrosIngreso: state.config.rubrosIngreso.filter((r) => r !== rubro),
+    });
+  };
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h2 className="text-base font-semibold text-slate-900 flex items-center gap-2">
+          <Sliders className="h-4 w-4 text-[#1E3A8A]" /> Parametrización del Sistema
+        </h2>
+        <p className="text-xs text-slate-500">
+          Centraliza los datos maestros del negocio: parámetros generales, cuentas, categorías de
+          ingresos/egresos y usuarios autorizados
+        </p>
+      </div>
+
+      {/* 1. Parámetros Generales del Negocio */}
+      <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
+        <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+          <Building2 className="h-4 w-4 text-[#1E3A8A]" /> Parámetros Generales del Negocio
+        </h3>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 text-xs">
+          <div>
+            <label className="block font-medium text-slate-700 mb-1">Nombre del Negocio</label>
+            <input
+              value={nombreNegocio}
+              onChange={(e) => setNombreNegocio(e.target.value)}
+              className="w-full rounded-lg border border-slate-200 px-3 py-2"
+            />
+          </div>
+          <div>
+            <label className="block font-medium text-slate-700 mb-1">
+              Tasa de Cambio (1 USD = C$)
+            </label>
+            <input
+              type="number"
+              step="0.0001"
+              min="1"
+              value={tasaCambio}
+              onChange={(e) => setTasaCambio(Number(e.target.value))}
+              className="w-full rounded-lg border border-slate-200 px-3 py-2"
+            />
+          </div>
+          <div>
+            <label className="block font-medium text-slate-700 mb-1">
+              Moneda Base de Reportes
+            </label>
+            <select
+              value={state.config.monedaBaseReportes}
+              onChange={(e) =>
+                updateConfig({ monedaBaseReportes: e.target.value as CurrencyCode })
+              }
+              className="w-full rounded-lg border border-slate-200 px-3 py-2"
+            >
+              <option value="NIO">Córdoba (C$)</option>
+              <option value="USD">Dólar ($)</option>
+            </select>
+          </div>
+          <div className="flex items-end">
+            <button
+              type="button"
+              onClick={() => updateConfig({ nombreNegocio, tasaCambio })}
+              className="w-full rounded-lg bg-[#1E3A8A] px-4 py-2 font-semibold text-white hover:bg-[#0F172A]"
+            >
+              Guardar Parámetros
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* 2. Cuentas de Caja, Bancos y Billeteras */}
+      <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+              <Landmark className="h-4 w-4 text-[#1E3A8A]" /> Cuentas de Caja, Bancos y Billeteras
+            </h3>
+            <p className="text-xs text-slate-500">
+              Parametriza las cuentas disponibles para cobros, pagos y transferencias en C$ o $
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={openNewAccount}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E3A8A] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0F172A]"
+          >
+            <Plus className="h-3.5 w-3.5" /> Nueva Cuenta / Banco
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {state.accounts.map((acc) => (
+            <div
+              key={acc.id}
+              className={`rounded-xl border p-4 transition-colors ${
+                acc.activo ? 'border-slate-200 bg-slate-50/60' : 'border-slate-200 bg-slate-50 opacity-60'
+              }`}
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold text-slate-500 uppercase">
+                  {acc.tipo} · {acc.activo ? 'Activa' : 'Inactiva'}
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <span className="rounded bg-slate-200/70 px-2 py-0.5 text-[10px] font-bold text-slate-700">
+                    {acc.moneda}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => openEditAccount(acc)}
+                    className="rounded p-1 text-slate-500 hover:bg-slate-200/70 hover:text-slate-900"
+                    title="Editar cuenta"
+                  >
+                    <Edit2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+              <p className="mt-1 text-sm font-semibold text-slate-900">{acc.nombre}</p>
+              <p className="mt-1 text-xs font-bold text-[#1E3A8A]">
+                Saldo: {acc.moneda === 'NIO' ? 'C$' : '$'}{' '}
+                {acc.saldoActual.toLocaleString('en-US', { minimumFractionDigits: 2 })}
+              </p>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* 3. Categorías de Ingreso y Egreso (Rubros) */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+        {/* Rubros de Egreso / Gasto */}
+        <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
+          <div>
+            <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+              <Tag className="h-4 w-4 text-rose-600" /> Categorías de Egreso / Gasto
+            </h3>
+            <p className="text-xs text-slate-500">
+              Rubros disponibles al registrar gastos operativos en Caja y Gastos
+            </p>
+          </div>
+          <form onSubmit={addGastoRubro} className="flex gap-2 text-xs">
+            <input
+              value={newGastoRubro}
+              onChange={(e) => setNewGastoRubro(e.target.value)}
+              placeholder="Nuevo rubro de gasto (ej. Publicidad)..."
+              className="flex-1 rounded-lg border border-slate-200 px-3 py-2"
+            />
+            <button
+              type="submit"
+              className="inline-flex items-center gap-1 rounded-lg bg-[#1E3A8A] px-3.5 py-2 font-semibold text-white hover:bg-[#0F172A]"
+            >
+              <Plus className="h-3.5 w-3.5" /> Agregar
+            </button>
+          </form>
+          <div className="flex flex-wrap gap-2 text-xs">
+            {state.config.rubrosGasto.map((r) => (
+              <span
+                key={r}
+                className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 font-medium text-slate-800"
+              >
+                {r}
+                <button
+                  type="button"
+                  onClick={() => removeGastoRubro(r)}
+                  className="text-slate-400 hover:text-rose-600"
+                  title={`Eliminar "${r}"`}
+                >
+                  <Trash2 className="h-3 w-3" />
+                </button>
+              </span>
+            ))}
+            {state.config.rubrosGasto.length === 0 && (
+              <p className="text-slate-400">Sin rubros de gasto configurados.</p>
+            )}
+          </div>
+        </div>
+
+        {/* Rubros de Ingreso */}
+        <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
+          <div>
+            <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+              <Tag className="h-4 w-4 text-emerald-600" /> Categorías de Ingreso
+            </h3>
+            <p className="text-xs text-slate-500">
+              Rubros disponibles al registrar ingresos no operativos en Caja y Gastos
+            </p>
+          </div>
+          <form onSubmit={addIngresoRubro} className="flex gap-2 text-xs">
+            <input
+              value={newIngresoRubro}
+              onChange={(e) => setNewIngresoRubro(e.target.value)}
+              placeholder="Nuevo rubro de ingreso (ej. Intereses)..."
+              className="flex-1 rounded-lg border border-slate-200 px-3 py-2"
+            />
+            <button
+              type="submit"
+              className="inline-flex items-center gap-1 rounded-lg bg-[#1E3A8A] px-3.5 py-2 font-semibold text-white hover:bg-[#0F172A]"
+            >
+              <Plus className="h-3.5 w-3.5" /> Agregar
+            </button>
+          </form>
+          <div className="flex flex-wrap gap-2 text-xs">
+            {state.config.rubrosIngreso.map((r) => (
+              <span
+                key={r}
+                className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 font-medium text-slate-800"
+              >
+                {r}
+                <button
+                  type="button"
+                  onClick={() => removeIngresoRubro(r)}
+                  className="text-slate-400 hover:text-rose-600"
+                  title={`Eliminar "${r}"`}
+                >
+                  <Trash2 className="h-3 w-3" />
+                </button>
+              </span>
+            ))}
+            {state.config.rubrosIngreso.length === 0 && (
+              <p className="text-slate-400">Sin rubros de ingreso configurados.</p>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* 4. Usuarios Autorizados y Roles */}
+      <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+              <Users className="h-4 w-4 text-[#1E3A8A]" /> Usuarios y Roles (Equipo en Tiempo Real)
+            </h3>
+            <p className="text-xs text-slate-500">
+              Agrega los correos de Google que pueden acceder a esta base de datos en Firestore y su
+              rol asignado
+            </p>
+          </div>
+          <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-medium text-slate-700">
+            Propietario: rhemapps85@gmail.com
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 text-xs border-b border-slate-100 pb-4">
+          <div>
+            <label className="block font-medium text-slate-700 mb-1">Usuario Activo (Sesión)</label>
+            <input
+              value={state.config.usuarioActual}
+              onChange={(e) => updateConfig({ usuarioActual: e.target.value })}
+              className="w-full rounded-lg border border-slate-200 px-3 py-2"
+            />
+          </div>
+          <div>
+            <label className="block font-medium text-slate-700 mb-1">Rol Local</label>
+            <select
+              value={state.config.rolActual}
+              onChange={(e) => updateConfig({ rolActual: e.target.value as UserRole })}
+              className="w-full rounded-lg border border-slate-200 px-3 py-2"
+            >
+              <option value="Administrador">Administrador</option>
+              <option value="Operador">Operador / Vendedor</option>
+              <option value="Solo lectura">Solo lectura</option>
+            </select>
+          </div>
+        </div>
+
+        {state.config.rolActual === 'Administrador' && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const clean = memberEmail.trim().toLowerCase();
+              if (!clean || !clean.includes('@') || clean === 'rhemapps85@gmail.com') return;
+              const current = state.config.equipoAutorizado || [];
+              const filtered = current.filter((m) => m.email.toLowerCase() !== clean);
+              updateConfig({
+                equipoAutorizado: [...filtered, { email: clean, rol: memberRole }],
+              });
+              setMemberEmail('');
+            }}
+            className="flex flex-wrap gap-2 text-xs"
+          >
+            <input
+              type="email"
+              required
+              value={memberEmail}
+              onChange={(e) => setMemberEmail(e.target.value)}
+              placeholder="Correo Google del colaborador (ej. caja1@gmail.com)"
+              className="flex-1 min-w-[220px] rounded-lg border border-slate-200 px-3 py-2"
+            />
+            <select
+              value={memberRole}
+              onChange={(e) => setMemberRole(e.target.value as UserRole)}
+              className="rounded-lg border border-slate-200 px-3 py-2"
+            >
+              <option value="Operador">Operador / Vendedor</option>
+              <option value="Solo lectura">Solo lectura</option>
+              <option value="Administrador">Administrador</option>
+            </select>
+            <button
+              type="submit"
+              className="rounded-lg bg-[#1E3A8A] px-4 py-2 font-semibold text-white hover:bg-[#0F172A]"
+            >
+              Autorizar Correo
+            </button>
+          </form>
+        )}
+
+        <div className="space-y-2 text-xs">
+          {(state.config.equipoAutorizado || []).length === 0 ? (
+            <p className="text-slate-400">
+              No hay correos adicionales autorizados todavía. Solo el propietario tiene acceso.
+            </p>
+          ) : (
+            (state.config.equipoAutorizado || []).map((m) => (
+              <div
+                key={m.email}
+                className="flex items-center justify-between rounded-lg border border-slate-100 bg-slate-50/70 px-3 py-2"
+              >
+                <div>
+                  <span className="font-medium text-slate-800">{m.email}</span>
+                  <span className="ml-2 rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-[#1E3A8A]">
+                    {m.rol}
+                  </span>
+                </div>
+                {state.config.rolActual === 'Administrador' && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateConfig({
+                        equipoAutorizado: (state.config.equipoAutorizado || []).filter(
+                          (x) => x.email !== m.email
+                        ),
+                      })
+                    }
+                    className="rounded p-1 text-rose-500 hover:bg-rose-50"
+                    title="Revocar acceso"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+
+      {/* Account Create / Edit Modal */}
+      <Modal
+        open={accountModalOpen}
+        onClose={() => setAccountModalOpen(false)}
+        title={editingAccount ? 'Editar Cuenta / Caja' : 'Nueva Cuenta de Caja o Banco'}
+        maxWidth="max-w-md"
+      >
+        <form onSubmit={handleSaveAccount} className="space-y-3 text-xs">
+          <div>
+            <label className="block font-medium text-slate-700 mb-1">Nombre *</label>
+            <input
+              required
+              value={accountForm.nombre}
+              onChange={(e) => setAccountForm((f) => ({ ...f, nombre: e.target.value }))}
+              placeholder="Ej. Caja Chica, Banco BAC $"
+              className="w-full rounded-lg border border-slate-200 px-3 py-2"
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block font-medium text-slate-700 mb-1">Tipo</label>
+              <select
+                value={accountForm.tipo}
+                onChange={(e) =>
+                  setAccountForm((f) => ({ ...f, tipo: e.target.value as AccountFund['tipo'] }))
+                }
+                className="w-full rounded-lg border border-slate-200 px-3 py-2"
+              >
+                <option value="Caja">Caja</option>
+                <option value="Banco">Banco</option>
+                <option value="Digital">Digital / Billetera</option>
+              </select>
+            </div>
+            <div>
+              <label className="block font-medium text-slate-700 mb-1">Moneda</label>
+              <select
+                disabled={Boolean(editingAccount)}
+                value={accountForm.moneda}
+                onChange={(e) =>
+                  setAccountForm((f) => ({ ...f, moneda: e.target.value as CurrencyCode }))
+                }
+                className="w-full rounded-lg border border-slate-200 px-3 py-2 disabled:bg-slate-100"
+              >
+                <option value="NIO">Córdoba (C$)</option>
+                <option value="USD">Dólar ($)</option>
+              </select>
+            </div>
+          </div>
+          {!editingAccount && (
+            <div>
+              <label className="block font-medium text-slate-700 mb-1">Saldo Inicial</label>
+              <input
+                type="number"
+                step="0.01"
+                value={accountForm.saldoInicial}
+                onChange={(e) =>
+                  setAccountForm((f) => ({ ...f, saldoInicial: Number(e.target.value) }))
+                }
+                className="w-full rounded-lg border border-slate-200 px-3 py-2"
+              />
+            </div>
+          )}
+          <label className="flex items-center gap-2 text-slate-700">
+            <input
+              type="checkbox"
+              checked={accountForm.activo}
+              onChange={(e) => setAccountForm((f) => ({ ...f, activo: e.target.checked }))}
+            />
+            Cuenta activa para operaciones
+          </label>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setAccountModalOpen(false)}
+              className="rounded-lg border border-slate-200 px-4 py-2"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              className="rounded-lg bg-[#1E3A8A] px-4 py-2 font-semibold text-white"
+            >
+              Guardar Cuenta
+            </button>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+};
