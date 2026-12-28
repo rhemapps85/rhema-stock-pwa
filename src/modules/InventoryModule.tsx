@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   ArrowLeftRight,
   Edit2,
+  Eye,
   FolderTree,
   ImagePlus,
   Layers,
@@ -9,6 +10,7 @@ import {
   Plus,
   Search,
   SlidersHorizontal,
+  Table2,
   Trash2,
 } from 'lucide-react';
 import { Modal } from '../components/ui/Modal';
@@ -20,13 +22,20 @@ import {
   upsertProduct,
 } from '../store/engine';
 import type { ActionResult } from '../store/engine';
-import type { AppState, Category, Product, StockStatus } from '../types/domain';
+import type {
+  AppState,
+  Category,
+  InventoryMovement,
+  Product,
+  StockStatus,
+} from '../types/domain';
 import {
   formatDateTimeNI,
   formatMoney,
   formatNumber,
   getAvailableStock,
   getStockStatus,
+  round2,
 } from '../utils/formatters';
 import { compressImageFile } from '../utils/imageUtils';
 
@@ -35,7 +44,7 @@ interface Props {
   applyAction: (fn: (prev: AppState) => ActionResult, msg?: string) => boolean;
 }
 
-type SubTab = 'productos' | 'categorias' | 'kardex';
+type SubTab = 'productos' | 'categorias' | 'kardex' | 'kardex_clasico';
 
 export const InventoryModule: React.FC<Props> = ({ state, applyAction }) => {
   const [subTab, setSubTab] = useState<SubTab>('productos');
@@ -43,6 +52,11 @@ export const InventoryModule: React.FC<Props> = ({ state, applyAction }) => {
   const [catFilter, setCatFilter] = useState<string>('ALL');
   const [stockFilter, setStockFilter] = useState<'ALL' | StockStatus>('ALL');
   const [groupedView, setGroupedView] = useState(false);
+  const [kardexProdFilter, setKardexProdFilter] = useState<string>('ALL');
+  const [kardexTypeFilter, setKardexTypeFilter] = useState<string>('ALL');
+  const [kardexSearch, setKardexSearch] = useState<string>('');
+  const [classicProdId, setClassicProdId] = useState<string>(() => state.products[0]?.id || '');
+  const [viewingMovement, setViewingMovement] = useState<InventoryMovement | null>(null);
 
   // Product modal
   const [prodModalOpen, setProdModalOpen] = useState(false);
@@ -114,6 +128,69 @@ export const InventoryModule: React.FC<Props> = ({ state, applyAction }) => {
     }
     return Array.from(map.entries());
   }, [filteredProducts]);
+
+  const filteredMovements = useMemo(() => {
+    const q = kardexSearch.trim().toLowerCase();
+    return state.movements.filter((m) => {
+      if (kardexProdFilter !== 'ALL' && m.productoId !== kardexProdFilter) return false;
+      if (kardexTypeFilter !== 'ALL' && m.tipo !== kardexTypeFilter) return false;
+      if (q) {
+        const hay =
+          `${m.productoNombre} ${m.tipo} ${m.referenciaTipo} ${m.referenciaId} ${m.notas || ''} ${m.usuario}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [state.movements, kardexProdFilter, kardexTypeFilter, kardexSearch]);
+
+  const effectiveClassicProdId = useMemo(() => {
+    if (classicProdId && state.products.some((p) => p.id === classicProdId)) {
+      return classicProdId;
+    }
+    return state.products[0]?.id || '';
+  }, [classicProdId, state.products]);
+
+  const classicKardexData = useMemo(() => {
+    const product = state.products.find((p) => p.id === effectiveClassicProdId) || null;
+    if (!product) {
+      return { product: null, initialUnits: 0, initialMonto: 0, rows: [] };
+    }
+    const chronological = [...state.movements]
+      .filter((m) => m.productoId === product.id)
+      .reverse();
+
+    const first = chronological[0];
+    const initialUnits = first ? first.stockAnterior : product.stockActual;
+    let runningMonto =
+      initialUnits > 0
+        ? round2(initialUnits * (first?.costoUnitarioNIO || product.costoUnitarioNIO))
+        : 0;
+    const initialMonto = runningMonto;
+
+    const rows = chronological.map((m) => {
+      const entradaUnits = m.cantidad > 0 ? m.cantidad : 0;
+      const salidaUnits = m.cantidad < 0 ? Math.abs(m.cantidad) : 0;
+      const saldoUnits = m.stockNuevo;
+      const costoUnit = m.costoUnitarioNIO;
+      const entradaMonto = entradaUnits > 0 ? round2(entradaUnits * costoUnit) : 0;
+      const salidaMonto = salidaUnits > 0 ? round2(salidaUnits * costoUnit) : 0;
+      runningMonto = round2(Math.max(0, runningMonto + entradaMonto - salidaMonto));
+      const costoPromedio = saldoUnits > 0 ? round2(runningMonto / saldoUnits) : costoUnit;
+
+      return {
+        movement: m,
+        entradaUnits,
+        salidaUnits,
+        saldoUnits,
+        costoPromedio,
+        entradaMonto,
+        salidaMonto,
+        saldoMonto: runningMonto,
+      };
+    });
+
+    return { product, initialUnits, initialMonto, rows };
+  }, [state.products, state.movements, effectiveClassicProdId]);
 
   const openNewProduct = () => {
     const defaultCat = state.categories[0];
@@ -264,6 +341,17 @@ export const InventoryModule: React.FC<Props> = ({ state, applyAction }) => {
             }`}
           >
             <Layers className="h-3.5 w-3.5" /> Kardex ({state.movements.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('kardex_clasico')}
+            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+              subTab === 'kardex_clasico'
+                ? 'bg-[#0F172A] text-white'
+                : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            <Table2 className="h-3.5 w-3.5" /> Kardex Clásico
           </button>
         </div>
 
@@ -601,50 +689,277 @@ export const InventoryModule: React.FC<Props> = ({ state, applyAction }) => {
 
       {/* TAB 3: KARDEX */}
       {subTab === 'kardex' && (
-        <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-50/70 text-[11px] uppercase tracking-wider text-slate-500">
-                  <th className="py-3 px-4 font-semibold">Fecha</th>
-                  <th className="py-3 px-4 font-semibold">Producto</th>
-                  <th className="py-3 px-4 font-semibold">Tipo</th>
-                  <th className="py-3 px-4 font-semibold text-right">Cantidad</th>
-                  <th className="py-3 px-4 font-semibold text-right">Anterior → Nuevo</th>
-                  <th className="py-3 px-4 font-semibold">Referencia / Notas</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {state.movements.map((m) => (
-                  <tr key={m.id} className="hover:bg-slate-50/60">
-                    <td className="py-2.5 px-4 text-slate-600">{formatDateTimeNI(m.fecha)}</td>
-                    <td className="py-2.5 px-4 font-medium text-slate-900">{m.productoNombre}</td>
-                    <td className="py-2.5 px-4">
-                      <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
-                        {m.tipo}
-                      </span>
-                    </td>
-                    <td
-                      className={`py-2.5 px-4 text-right font-semibold ${
-                        m.cantidad > 0
-                          ? 'text-emerald-700'
-                          : m.cantidad < 0
-                            ? 'text-rose-700'
-                            : 'text-amber-700'
-                      }`}
-                    >
-                      {m.cantidad > 0 ? `+${m.cantidad}` : m.cantidad}
-                    </td>
-                    <td className="py-2.5 px-4 text-right text-slate-600">
-                      {m.stockAnterior} → <strong className="text-slate-900">{m.stockNuevo}</strong>
-                    </td>
-                    <td className="py-2.5 px-4 text-slate-500">
-                      {m.referenciaTipo} {m.referenciaId} {m.notas ? `· ${m.notas}` : ''}
-                    </td>
+        <div className="space-y-4">
+          <div className="rounded-xl border border-slate-200 bg-white p-3.5 grid grid-cols-1 gap-2.5 sm:grid-cols-12 text-xs">
+            <div className="relative sm:col-span-5">
+              <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+              <input
+                type="text"
+                value={kardexSearch}
+                onChange={(e) => setKardexSearch(e.target.value)}
+                placeholder="Buscar por producto, referencia, usuario o notas..."
+                className="w-full rounded-lg border border-slate-200 pl-9 pr-3 py-2 focus:border-[#1E3A8A] focus:outline-none"
+              />
+            </div>
+            <select
+              value={kardexProdFilter}
+              onChange={(e) => setKardexProdFilter(e.target.value)}
+              className="sm:col-span-4 rounded-lg border border-slate-200 px-3 py-2 bg-white"
+            >
+              <option value="ALL">Todos los productos ({state.products.length})</option>
+              {state.products.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.sku} · {p.nombre}
+                </option>
+              ))}
+            </select>
+            <select
+              value={kardexTypeFilter}
+              onChange={(e) => setKardexTypeFilter(e.target.value)}
+              className="sm:col-span-3 rounded-lg border border-slate-200 px-3 py-2 bg-white"
+            >
+              <option value="ALL">Todos los tipos</option>
+              <option value="ENTRADA_COMPRA">ENTRADA_COMPRA</option>
+              <option value="SALIDA_VENTA">SALIDA_VENTA</option>
+              <option value="AJUSTE_POSITIVO">AJUSTE_POSITIVO</option>
+              <option value="AJUSTE_NEGATIVO">AJUSTE_NEGATIVO</option>
+              <option value="DEVOLUCION_VENTA">DEVOLUCION_VENTA</option>
+              <option value="DEVOLUCION_COMPRA">DEVOLUCION_COMPRA</option>
+            </select>
+          </div>
+
+          <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50/70 text-[11px] uppercase tracking-wider text-slate-500">
+                    <th className="py-3 px-4 font-semibold">Fecha</th>
+                    <th className="py-3 px-4 font-semibold">Producto</th>
+                    <th className="py-3 px-4 font-semibold">Tipo</th>
+                    <th className="py-3 px-4 font-semibold text-right">Cantidad</th>
+                    <th className="py-3 px-4 font-semibold text-right">Anterior → Nuevo</th>
+                    <th className="py-3 px-4 font-semibold">Referencia / Notas</th>
+                    <th className="py-3 px-4 font-semibold text-right">Detalle</th>
                   </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredMovements.map((m) => (
+                    <tr
+                      key={m.id}
+                      onClick={() => setViewingMovement(m)}
+                      className="cursor-pointer hover:bg-blue-50/40 transition-colors"
+                    >
+                      <td className="py-2.5 px-4 text-slate-600">{formatDateTimeNI(m.fecha)}</td>
+                      <td className="py-2.5 px-4 font-medium text-slate-900">{m.productoNombre}</td>
+                      <td className="py-2.5 px-4">
+                        <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                          {m.tipo}
+                        </span>
+                      </td>
+                      <td
+                        className={`py-2.5 px-4 text-right font-semibold ${
+                          m.cantidad > 0
+                            ? 'text-emerald-700'
+                            : m.cantidad < 0
+                              ? 'text-rose-700'
+                              : 'text-amber-700'
+                        }`}
+                      >
+                        {m.cantidad > 0 ? `+${m.cantidad}` : m.cantidad}
+                      </td>
+                      <td className="py-2.5 px-4 text-right text-slate-600">
+                        {m.stockAnterior} → <strong className="text-slate-900">{m.stockNuevo}</strong>
+                      </td>
+                      <td className="py-2.5 px-4 text-slate-500">
+                        {m.referenciaTipo} {m.referenciaId} {m.notas ? `· ${m.notas}` : ''}
+                      </td>
+                      <td className="py-2.5 px-4 text-right">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setViewingMovement(m);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-[11px] font-medium text-[#1E3A8A] hover:bg-blue-50"
+                        >
+                          <Eye className="h-3 w-3" /> Ver
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                  {filteredMovements.length === 0 && (
+                    <tr>
+                      <td colSpan={7} className="py-10 text-center text-xs text-slate-400">
+                        No hay movimientos que coincidan con el filtro.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 4: KARDEX CLÁSICO POR PRODUCTO */}
+      {subTab === 'kardex_clasico' && (
+        <div className="space-y-4">
+          <div className="rounded-xl border border-slate-200 bg-white p-4 grid grid-cols-1 gap-3 sm:grid-cols-12 items-center text-xs">
+            <div className="sm:col-span-6">
+              <label className="block font-medium text-slate-700 mb-1">
+                Producto para Kardex Clásico
+              </label>
+              <select
+                value={effectiveClassicProdId}
+                onChange={(e) => setClassicProdId(e.target.value)}
+                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-medium text-slate-900"
+              >
+                {state.products.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.sku} · {p.nombre} (Stock: {p.stockActual})
+                  </option>
                 ))}
-              </tbody>
-            </table>
+              </select>
+            </div>
+            {classicKardexData.product && (
+              <div className="sm:col-span-6 grid grid-cols-3 gap-2 text-center">
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-2">
+                  <span className="block text-[10px] uppercase text-slate-400">Stock Actual</span>
+                  <span className="text-sm font-bold text-slate-900">
+                    {formatNumber(classicKardexData.product.stockActual)}
+                  </span>
+                </div>
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-2">
+                  <span className="block text-[10px] uppercase text-slate-400">Costo Prom.</span>
+                  <span className="text-sm font-bold text-[#1E3A8A]">
+                    {formatMoney(classicKardexData.product.costoUnitarioNIO, cur, rate)}
+                  </span>
+                </div>
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-2">
+                  <span className="block text-[10px] uppercase text-slate-400">Saldo Monetario</span>
+                  <span className="text-sm font-bold text-emerald-700">
+                    {formatMoney(
+                      classicKardexData.product.stockActual *
+                        classicKardexData.product.costoUnitarioNIO,
+                      cur,
+                      rate
+                    )}
+                  </span>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead>
+                  <tr className="bg-[#0F172A] text-white text-[11px] uppercase tracking-wider">
+                    <th rowSpan={2} className="py-2.5 px-3 border border-slate-700">
+                      Fecha
+                    </th>
+                    <th rowSpan={2} className="py-2.5 px-3 border border-slate-700">
+                      Tipo Movimiento
+                    </th>
+                    <th colSpan={3} className="py-2 px-3 text-center border border-slate-700">
+                      Control Unitario
+                    </th>
+                    <th colSpan={1} className="py-2 px-3 text-center border border-slate-700">
+                      Costo
+                    </th>
+                    <th colSpan={3} className="py-2 px-3 text-center border border-slate-700">
+                      Control Monetario
+                    </th>
+                  </tr>
+                  <tr className="bg-[#1E3A8A] text-white text-[10px] uppercase tracking-wider">
+                    <th className="py-2 px-3 text-right border border-blue-800">Entradas</th>
+                    <th className="py-2 px-3 text-right border border-blue-800">Salidas</th>
+                    <th className="py-2 px-3 text-right border border-blue-800">Saldo</th>
+                    <th className="py-2 px-3 text-right border border-blue-800">Promedio</th>
+                    <th className="py-2 px-3 text-right border border-blue-800">Entradas</th>
+                    <th className="py-2 px-3 text-right border border-blue-800">Salidas</th>
+                    <th className="py-2 px-3 text-right border border-blue-800">Saldo</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {classicKardexData.initialUnits > 0 && (
+                    <tr className="bg-slate-50/80 text-slate-600">
+                      <td className="py-2 px-3 border-r border-slate-100">—</td>
+                      <td className="py-2 px-3 border-r border-slate-100 font-medium">
+                        Saldo Inicial
+                      </td>
+                      <td className="py-2 px-3 text-right border-r border-slate-100">—</td>
+                      <td className="py-2 px-3 text-right border-r border-slate-100">—</td>
+                      <td className="py-2 px-3 text-right font-semibold border-r border-slate-100">
+                        {formatNumber(classicKardexData.initialUnits)}
+                      </td>
+                      <td className="py-2 px-3 text-right border-r border-slate-100">
+                        {formatMoney(
+                          classicKardexData.initialUnits > 0
+                            ? classicKardexData.initialMonto / classicKardexData.initialUnits
+                            : 0,
+                          cur,
+                          rate
+                        )}
+                      </td>
+                      <td className="py-2 px-3 text-right border-r border-slate-100">—</td>
+                      <td className="py-2 px-3 text-right border-r border-slate-100">—</td>
+                      <td className="py-2 px-3 text-right font-semibold">
+                        {formatMoney(classicKardexData.initialMonto, cur, rate)}
+                      </td>
+                    </tr>
+                  )}
+                  {classicKardexData.rows.map((r) => (
+                    <tr
+                      key={r.movement.id}
+                      onClick={() => setViewingMovement(r.movement)}
+                      className="cursor-pointer hover:bg-blue-50/50 transition-colors"
+                      title="Clic para ver información completa del movimiento"
+                    >
+                      <td className="py-2 px-3 border-r border-slate-100 text-slate-600 whitespace-nowrap">
+                        {formatDateTimeNI(r.movement.fecha)}
+                      </td>
+                      <td className="py-2 px-3 border-r border-slate-100">
+                        <span className="font-medium text-slate-800">{r.movement.tipo}</span>
+                        {r.movement.referenciaId && (
+                          <span className="block text-[10px] text-slate-400">
+                            {r.movement.referenciaTipo} {r.movement.referenciaId}
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-2 px-3 text-right border-r border-slate-100 text-emerald-700 font-medium">
+                        {r.entradaUnits > 0 ? formatNumber(r.entradaUnits) : '—'}
+                      </td>
+                      <td className="py-2 px-3 text-right border-r border-slate-100 text-rose-700 font-medium">
+                        {r.salidaUnits > 0 ? formatNumber(r.salidaUnits) : '—'}
+                      </td>
+                      <td className="py-2 px-3 text-right border-r border-slate-100 font-bold text-slate-900">
+                        {formatNumber(r.saldoUnits)}
+                      </td>
+                      <td className="py-2 px-3 text-right border-r border-slate-100 text-slate-700">
+                        {formatMoney(r.costoPromedio, cur, rate)}
+                      </td>
+                      <td className="py-2 px-3 text-right border-r border-slate-100 text-emerald-700">
+                        {r.entradaMonto > 0 ? formatMoney(r.entradaMonto, cur, rate) : '—'}
+                      </td>
+                      <td className="py-2 px-3 text-right border-r border-slate-100 text-rose-700">
+                        {r.salidaMonto > 0 ? formatMoney(r.salidaMonto, cur, rate) : '—'}
+                      </td>
+                      <td className="py-2 px-3 text-right font-bold text-slate-900">
+                        {formatMoney(r.saldoMonto, cur, rate)}
+                      </td>
+                    </tr>
+                  ))}
+                  {classicKardexData.rows.length === 0 && (
+                    <tr>
+                      <td colSpan={9} className="py-10 text-center text-xs text-slate-400">
+                        Este producto aún no tiene movimientos registrados en Kardex.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}
@@ -1058,6 +1373,176 @@ export const InventoryModule: React.FC<Props> = ({ state, applyAction }) => {
             </button>
           </div>
         </form>
+      </Modal>
+
+      {/* Movement Detail Modal */}
+      <Modal
+        open={Boolean(viewingMovement)}
+        onClose={() => setViewingMovement(null)}
+        title={viewingMovement ? `Detalle de Movimiento ${viewingMovement.id}` : ''}
+        subtitle={viewingMovement ? formatDateTimeNI(viewingMovement.fecha) : undefined}
+        maxWidth="max-w-2xl"
+      >
+        {viewingMovement && (() => {
+          const linkedPurchase =
+            viewingMovement.referenciaTipo === 'Compra' && viewingMovement.referenciaId
+              ? state.purchases.find((p) => p.id === viewingMovement.referenciaId)
+              : undefined;
+          const linkedSale =
+            viewingMovement.referenciaTipo === 'Venta' && viewingMovement.referenciaId
+              ? state.sales.find((s) => s.id === viewingMovement.referenciaId)
+              : undefined;
+          const movValorNIO = round2(
+            Math.abs(viewingMovement.cantidad) * viewingMovement.costoUnitarioNIO
+          );
+
+          return (
+            <div className="space-y-4 text-xs">
+              <div className="grid grid-cols-2 gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3 sm:grid-cols-3">
+                <div>
+                  <span className="text-[10px] uppercase text-slate-400">Producto</span>
+                  <p className="font-semibold text-slate-900">{viewingMovement.productoNombre}</p>
+                </div>
+                <div>
+                  <span className="text-[10px] uppercase text-slate-400">Tipo de Movimiento</span>
+                  <p className="font-semibold text-[#1E3A8A]">{viewingMovement.tipo}</p>
+                </div>
+                <div>
+                  <span className="text-[10px] uppercase text-slate-400">Usuario</span>
+                  <p className="font-medium text-slate-800">{viewingMovement.usuario}</p>
+                </div>
+                <div>
+                  <span className="text-[10px] uppercase text-slate-400">Cantidad</span>
+                  <p
+                    className={`font-bold ${
+                      viewingMovement.cantidad > 0
+                        ? 'text-emerald-700'
+                        : viewingMovement.cantidad < 0
+                          ? 'text-rose-700'
+                          : 'text-amber-700'
+                    }`}
+                  >
+                    {viewingMovement.cantidad > 0
+                      ? `+${viewingMovement.cantidad}`
+                      : viewingMovement.cantidad}
+                  </p>
+                </div>
+                <div>
+                  <span className="text-[10px] uppercase text-slate-400">Stock Anterior → Nuevo</span>
+                  <p className="font-semibold text-slate-900">
+                    {viewingMovement.stockAnterior} → {viewingMovement.stockNuevo}
+                  </p>
+                </div>
+                <div>
+                  <span className="text-[10px] uppercase text-slate-400">Costo Unit. / Valor</span>
+                  <p className="font-semibold text-slate-900">
+                    {formatMoney(viewingMovement.costoUnitarioNIO, cur, rate)} ·{' '}
+                    {formatMoney(movValorNIO, cur, rate)}
+                  </p>
+                </div>
+                <div>
+                  <span className="text-[10px] uppercase text-slate-400">Referencia</span>
+                  <p className="font-medium text-slate-800">
+                    {viewingMovement.referenciaTipo}{' '}
+                    {viewingMovement.referenciaId ? `(${viewingMovement.referenciaId})` : ''}
+                  </p>
+                </div>
+                <div className="sm:col-span-2">
+                  <span className="text-[10px] uppercase text-slate-400">Notas / Detalle</span>
+                  <p className="font-medium text-slate-800">{viewingMovement.notas || '—'}</p>
+                </div>
+              </div>
+
+              {linkedPurchase && (
+                <div className="rounded-lg border border-blue-200 bg-blue-50/40 p-3 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="font-semibold text-[#1E3A8A]">
+                      Documento Vinculado: Compra {linkedPurchase.numero}
+                    </p>
+                    <span className="font-semibold text-slate-900">
+                      Total: {formatMoney(linkedPurchase.totalNIO, cur, linkedPurchase.tasaCambio || rate)}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-700">
+                    Proveedor: <strong>{linkedPurchase.proveedor}</strong> · Pago:{' '}
+                    {linkedPurchase.metodoPago} ({linkedPurchase.estadoPago})
+                  </p>
+                  <div className="rounded border border-slate-200 bg-white overflow-hidden">
+                    <table className="w-full text-left text-[11px]">
+                      <thead>
+                        <tr className="border-b border-slate-200 bg-slate-50 text-slate-500">
+                          <th className="py-1.5 px-2.5">Producto</th>
+                          <th className="py-1.5 px-2.5 text-right">Cant.</th>
+                          <th className="py-1.5 px-2.5 text-right">Subtotal</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {linkedPurchase.lineas.map((l) => (
+                          <tr key={l.id}>
+                            <td className="py-1.5 px-2.5 font-medium">{l.productoNombre}</td>
+                            <td className="py-1.5 px-2.5 text-right">{l.cantidad}</td>
+                            <td className="py-1.5 px-2.5 text-right font-semibold">
+                              {formatMoney(l.subtotalNIO, cur, linkedPurchase.tasaCambio || rate)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {linkedSale && (
+                <div className="rounded-lg border border-emerald-200 bg-emerald-50/40 p-3 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="font-semibold text-emerald-800">
+                      Documento Vinculado: Venta {linkedSale.numero}
+                    </p>
+                    <span className="font-semibold text-slate-900">
+                      Total: {formatMoney(linkedSale.totalNIO, cur, linkedSale.tasaCambio || rate)}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-700">
+                    Cliente: <strong>{linkedSale.cliente}</strong> · Pago:{' '}
+                    {linkedSale.metodoPago} ({linkedSale.estadoPago})
+                  </p>
+                  <div className="rounded border border-slate-200 bg-white overflow-hidden">
+                    <table className="w-full text-left text-[11px]">
+                      <thead>
+                        <tr className="border-b border-slate-200 bg-slate-50 text-slate-500">
+                          <th className="py-1.5 px-2.5">Producto</th>
+                          <th className="py-1.5 px-2.5 text-right">Cant.</th>
+                          <th className="py-1.5 px-2.5 text-right">Subtotal</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {linkedSale.lineas.map((l) => (
+                          <tr key={l.id}>
+                            <td className="py-1.5 px-2.5 font-medium">{l.productoNombre}</td>
+                            <td className="py-1.5 px-2.5 text-right">{l.cantidad}</td>
+                            <td className="py-1.5 px-2.5 text-right font-semibold">
+                              {formatMoney(l.subtotalNIO, cur, linkedSale.tasaCambio || rate)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setViewingMovement(null)}
+                  className="rounded-lg bg-[#0F172A] px-4 py-2 font-semibold text-white"
+                >
+                  Cerrar
+                </button>
+              </div>
+            </div>
+          );
+        })()}
       </Modal>
     </div>
   );
