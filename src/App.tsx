@@ -78,7 +78,6 @@ export function App() {
     loadPaletasDemo,
     startBlankBusiness,
     syncNow,
-    pullFromSheets,
     importFullState,
   } = useAppStore();
 
@@ -341,17 +340,13 @@ export function App() {
             {/* Online / Sync status */}
             <button
               type="button"
-              onClick={() => {
-                if (state.syncQueue.length > 0) void syncNow();
-                else if (state.config.appsScriptUrl) void pullFromSheets();
-                else void syncNow();
-              }}
+              onClick={() => void syncNow()}
               className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium ${
                 isOnline
                   ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
                   : 'border-amber-200 bg-amber-50 text-amber-800'
               }`}
-              title="Clic para actualizar desde Google Sheets o enviar cambios pendientes"
+              title="Clic para sincronizar cambios pendientes con Firestore"
             >
               {isOnline ? <Wifi className="h-3.5 w-3.5" /> : <WifiOff className="h-3.5 w-3.5" />}
               <span className="hidden sm:inline">{isOnline ? 'En línea' : 'Offline'}</span>
@@ -436,16 +431,12 @@ export function App() {
           {activeTab === 'settings' && (
             <SettingsAuditModule
               state={state}
-              syncing={syncing}
               fontScale={fontScale}
               onFontScaleChange={setFontScale}
               theme={theme}
               onThemeChange={setTheme}
-              updateConfig={updateConfig}
               loadPaletasDemo={loadPaletasDemo}
               startBlankBusiness={startBlankBusiness}
-              syncNow={syncNow}
-              pullFromSheets={pullFromSheets}
               importFullState={importFullState}
             />
           )}

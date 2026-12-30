@@ -1,40 +1,31 @@
 import React, { useRef, useState } from 'react';
-import { Cloud, Download, Moon, RefreshCw, ShieldCheck, Sparkles, Sun, Upload } from 'lucide-react';
-import type { AppState, BusinessConfig } from '../types/domain';
+import { Download, Moon, ShieldCheck, Sparkles, Sun, Upload } from 'lucide-react';
+import type { AppState } from '../types/domain';
 import { FONT_SCALE_OPTIONS, type FontScale } from '../utils/fontScale';
 import { formatDateTimeNI } from '../utils/formatters';
 import type { ThemeMode } from '../utils/theme';
 
 interface Props {
   state: AppState;
-  syncing: boolean;
   fontScale: FontScale;
   onFontScaleChange: (scale: FontScale) => void;
   theme: ThemeMode;
   onThemeChange: (theme: ThemeMode) => void;
-  updateConfig: (partial: Partial<BusinessConfig>) => void;
   loadPaletasDemo: (name?: string) => void;
   startBlankBusiness: (name: string) => void;
-  syncNow: () => Promise<void>;
-  pullFromSheets: () => Promise<void>;
   importFullState: (s: AppState) => void;
 }
 
 export const SettingsAuditModule: React.FC<Props> = ({
   state,
-  syncing,
   fontScale,
   onFontScaleChange,
   theme,
   onThemeChange,
-  updateConfig,
   loadPaletasDemo,
   startBlankBusiness,
-  syncNow,
-  pullFromSheets,
   importFullState,
 }) => {
-  const [appsScriptUrl, setAppsScriptUrl] = useState(state.config.appsScriptUrl);
   const [blankName, setBlankName] = useState('Mi Negocio Comercial');
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -169,56 +160,8 @@ export const SettingsAuditModule: React.FC<Props> = ({
           </div>
         </div>
 
-        {/* Google Sheets Sync & Presets */}
+        {/* Presets & Backup */}
         <div className="space-y-5">
-          <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-3 text-xs">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
-                <Cloud className="h-4 w-4 text-[#1E3A8A]" /> Backend Gratuito (Google Sheets)
-              </h3>
-              <span className="text-[11px] text-slate-500">
-                Cola pendiente: <strong>{state.syncQueue.length}</strong>
-              </span>
-            </div>
-            <input
-              value={appsScriptUrl}
-              onChange={(e) => setAppsScriptUrl(e.target.value)}
-              placeholder="https://script.google.com/macros/s/.../exec"
-              className="w-full rounded-lg border border-slate-200 px-3 py-2 font-mono text-[11px]"
-            />
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() => updateConfig({ appsScriptUrl })}
-                className="rounded-lg border border-slate-200 px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-50"
-              >
-                Guardar URL
-              </button>
-              <button
-                type="button"
-                disabled={syncing}
-                onClick={() => void syncNow()}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#0F172A] px-3 py-1.5 font-semibold text-white disabled:opacity-50"
-              >
-                <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
-                Enviar a Sheets
-              </button>
-              <button
-                type="button"
-                disabled={syncing}
-                onClick={() => void pullFromSheets()}
-                className="rounded-lg border border-slate-200 px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-50"
-              >
-                Cargar desde Sheets
-              </button>
-            </div>
-            {state.config.ultimaSincronizacion && (
-              <p className="text-[11px] text-slate-400">
-                Última sincronización: {formatDateTimeNI(state.config.ultimaSincronizacion)}
-              </p>
-            )}
-          </div>
-
           <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-3 text-xs">
             <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
               <Sparkles className="h-4 w-4 text-[#1E3A8A]" /> Presets y Respaldo CSV/JSON

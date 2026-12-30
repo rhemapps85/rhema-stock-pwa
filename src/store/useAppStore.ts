@@ -9,7 +9,6 @@ import {
   pushStateToFirestore,
   subscribeToFirestoreWorkspace,
 } from '../services/firestoreSync';
-import { fetchFromGoogleSheets, syncWithGoogleSheets } from '../services/sheetsSync';
 import type { AppState, BusinessConfig } from '../types/domain';
 import type { ActionResult } from './engine';
 
@@ -233,7 +232,7 @@ export function useAppStore() {
   );
 
   const enqueueSyncItem = (prev: AppState, entity: string, payload: unknown) => {
-    if (!prev.config.appsScriptUrl && !firebaseUser) return prev.syncQueue;
+    if (!firebaseUser) return prev.syncQueue;
     return [
       ...prev.syncQueue,
       {
@@ -305,8 +304,8 @@ export function useAppStore() {
 
   const syncNow = useCallback(async () => {
     const current = stateRef.current;
-    if (!firebaseUser && !current.config.appsScriptUrl) {
-      showToast('info', 'Inicia sesión con Google para tiempo real o configura Google Sheets.');
+    if (!firebaseUser) {
+      showToast('info', 'Inicia sesión con Google para sincronizar en tiempo real.');
       return;
     }
     setSyncing(true);
@@ -316,25 +315,16 @@ export function useAppStore() {
 
     const dirtyKeys = Array.from(dirtyCollectionsRef.current);
 
-    if (firebaseUser) {
-      try {
-        await pushStateToFirestore(
-          firebaseUser.uid,
-          current,
-          dirtyKeys.length > 0 ? dirtyKeys : undefined
-        );
-      } catch (err) {
-        ok = false;
-        lastSyncErrorAtRef.current = Date.now();
-        message = err instanceof Error ? err.message : 'Error sincronizando con Firestore.';
-      }
-    } else if (current.config.appsScriptUrl) {
-      const sheetsRes = await syncWithGoogleSheets(current.config.appsScriptUrl, current);
-      if (!sheetsRes.ok) {
-        ok = false;
-        lastSyncErrorAtRef.current = Date.now();
-      }
-      message = sheetsRes.message;
+    try {
+      await pushStateToFirestore(
+        firebaseUser.uid,
+        current,
+        dirtyKeys.length > 0 ? dirtyKeys : undefined
+      );
+    } catch (err) {
+      ok = false;
+      lastSyncErrorAtRef.current = Date.now();
+      message = err instanceof Error ? err.message : 'Error sincronizando con Firestore.';
     }
 
     setSyncing(false);
@@ -353,127 +343,39 @@ export function useAppStore() {
         return next;
       });
       showToast('success', message);
-
-      // Optional non-blocking backup to Google Sheets when Firestore is primary
-      if (firebaseUser && current.config.appsScriptUrl) {
-        void syncWithGoogleSheets(current.config.appsScriptUrl, current);
-      }
     } else {
       showToast('error', message);
     }
   }, [firebaseUser, showToast]);
 
-  const pullingRef = useRef(false);
-  const pullFromSheets = useCallback(
-    async (silent = false, autoPull = false) => {
-      if (!state.config.appsScriptUrl) {
-        if (!silent) showToast('error', 'Configura la URL de Google Apps Script primero.');
-        return;
-      }
-      if (autoPull && firebaseUserRef.current) return;
-      if (pullingRef.current) return;
-      pullingRef.current = true;
-      if (!silent) setSyncing(true);
-      const res = await fetchFromGoogleSheets(state.config.appsScriptUrl);
-      if (!silent) setSyncing(false);
-      pullingRef.current = false;
-
-      if (autoPull && firebaseUserRef.current) return;
-
-      if (res.ok && res.data) {
-        setState((prev) => {
-          if (prev.syncQueue.length > 0) return prev;
-          const localImgMap = new Map(prev.products.map((p) => [p.id, p.imagenUrl]));
-          const mergedProducts = res.data?.products
-            ? res.data.products.map((p) => ({
-                ...p,
-                imagenUrl:
-                  p.imagenUrl !== undefined ? p.imagenUrl : localImgMap.get(p.id),
-              }))
-            : prev.products;
-          return {
-            ...prev,
-            ...res.data,
-            products: mergedProducts,
-            config: {
-              ...prev.config,
-              ...(res.data?.config || {}),
-              appsScriptUrl: prev.config.appsScriptUrl,
-              ultimaSincronizacion: new Date().toISOString(),
-            },
-            syncQueue: [],
-          };
-        });
-        if (!silent) showToast('success', res.message);
-      } else if (!silent) {
-        showToast('error', res.message);
-      }
-    },
-    [state.config.appsScriptUrl, showToast]
-  );
-
-  // Google Sheets fallback polling only when auth is ready AND NOT signed into real-time Firestore
-  const didInitialPullRef = useRef(false);
-  useEffect(() => {
-    if (
-      authReady &&
-      !firebaseUser &&
-      !didInitialPullRef.current &&
-      isOnline &&
-      state.config.appsScriptUrl &&
-      state.syncQueue.length === 0
-    ) {
-      didInitialPullRef.current = true;
-      void pullFromSheets(false, true);
-    }
-  }, [authReady, firebaseUser, isOnline, state.config.appsScriptUrl, state.syncQueue.length, pullFromSheets]);
-
-  useEffect(() => {
-    if (!authReady || firebaseUser || !isOnline || !state.config.appsScriptUrl) return;
-    let cancelled = false;
-    let timerId: number | undefined;
-
-    const scheduleNext = () => {
-      if (cancelled) return;
-      timerId = window.setTimeout(async () => {
-        if (
-          !cancelled &&
-          !firebaseUserRef.current &&
-          document.visibilityState === 'visible' &&
-          !syncing &&
-          state.syncQueue.length === 0
-        ) {
-          await pullFromSheets(true, true);
-        }
-        scheduleNext();
-      }, 2000);
-    };
-
-    scheduleNext();
-    return () => {
-      cancelled = true;
-      if (timerId !== undefined) window.clearTimeout(timerId);
-    };
-  }, [authReady, firebaseUser, isOnline, state.config.appsScriptUrl, state.syncQueue.length, syncing, pullFromSheets]);
-
-  // Auto-flush pending queue immediately to Firestore (and/or Sheets) with error cooldown
+  // Auto-flush pending queue immediately to Firestore with error cooldown
   useEffect(() => {
     if (
       isOnline &&
       state.syncQueue.length > 0 &&
-      (firebaseUser || state.config.appsScriptUrl) &&
+      firebaseUser &&
       !syncing &&
       Date.now() - lastSyncErrorAtRef.current > 5000
     ) {
       void syncNow();
     }
-  }, [isOnline, state.syncQueue.length, firebaseUser, state.config.appsScriptUrl, syncing, syncNow]);
+  }, [isOnline, state.syncQueue.length, firebaseUser, syncing, syncNow]);
 
   const importFullState = useCallback(
     (newState: AppState) => {
       setState((prev) => ({
         ...newState,
-        syncQueue: enqueueSyncItem({ ...newState, config: { ...newState.config, appsScriptUrl: prev.config.appsScriptUrl || newState.config.appsScriptUrl } }, 'import', {}),
+        syncQueue: enqueueSyncItem(
+          {
+            ...newState,
+            config: {
+              ...newState.config,
+              appsScriptUrl: prev.config.appsScriptUrl || newState.config.appsScriptUrl,
+            },
+          },
+          'import',
+          {}
+        ),
       }));
       showToast('success', 'Datos importados correctamente.');
     },
@@ -496,7 +398,6 @@ export function useAppStore() {
     loadPaletasDemo,
     startBlankBusiness,
     syncNow,
-    pullFromSheets,
     importFullState,
   };
 }
