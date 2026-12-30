@@ -90,8 +90,12 @@ export function useAppStore() {
   }, [toast]);
 
   // Track Firebase Auth state
+  const firebaseUserRef = useRef<User | null>(null);
+  firebaseUserRef.current = firebaseUser;
+
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (user) => {
+      firebaseUserRef.current = user;
       setFirebaseUser(user);
       setAuthReady(true);
     });
@@ -361,17 +365,20 @@ export function useAppStore() {
 
   const pullingRef = useRef(false);
   const pullFromSheets = useCallback(
-    async (silent = false) => {
+    async (silent = false, autoPull = false) => {
       if (!state.config.appsScriptUrl) {
         if (!silent) showToast('error', 'Configura la URL de Google Apps Script primero.');
         return;
       }
+      if (autoPull && firebaseUserRef.current) return;
       if (pullingRef.current) return;
       pullingRef.current = true;
       if (!silent) setSyncing(true);
       const res = await fetchFromGoogleSheets(state.config.appsScriptUrl);
       if (!silent) setSyncing(false);
       pullingRef.current = false;
+
+      if (autoPull && firebaseUserRef.current) return;
 
       if (res.ok && res.data) {
         setState((prev) => {
@@ -405,10 +412,11 @@ export function useAppStore() {
     [state.config.appsScriptUrl, showToast]
   );
 
-  // Google Sheets fallback polling only when NOT signed into real-time Firestore
+  // Google Sheets fallback polling only when auth is ready AND NOT signed into real-time Firestore
   const didInitialPullRef = useRef(false);
   useEffect(() => {
     if (
+      authReady &&
       !firebaseUser &&
       !didInitialPullRef.current &&
       isOnline &&
@@ -416,12 +424,12 @@ export function useAppStore() {
       state.syncQueue.length === 0
     ) {
       didInitialPullRef.current = true;
-      void pullFromSheets(false);
+      void pullFromSheets(false, true);
     }
-  }, [firebaseUser, isOnline, state.config.appsScriptUrl, state.syncQueue.length, pullFromSheets]);
+  }, [authReady, firebaseUser, isOnline, state.config.appsScriptUrl, state.syncQueue.length, pullFromSheets]);
 
   useEffect(() => {
-    if (firebaseUser || !isOnline || !state.config.appsScriptUrl) return;
+    if (!authReady || firebaseUser || !isOnline || !state.config.appsScriptUrl) return;
     let cancelled = false;
     let timerId: number | undefined;
 
@@ -430,11 +438,12 @@ export function useAppStore() {
       timerId = window.setTimeout(async () => {
         if (
           !cancelled &&
+          !firebaseUserRef.current &&
           document.visibilityState === 'visible' &&
           !syncing &&
           state.syncQueue.length === 0
         ) {
-          await pullFromSheets(true);
+          await pullFromSheets(true, true);
         }
         scheduleNext();
       }, 2000);
@@ -445,7 +454,7 @@ export function useAppStore() {
       cancelled = true;
       if (timerId !== undefined) window.clearTimeout(timerId);
     };
-  }, [firebaseUser, isOnline, state.config.appsScriptUrl, state.syncQueue.length, syncing, pullFromSheets]);
+  }, [authReady, firebaseUser, isOnline, state.config.appsScriptUrl, state.syncQueue.length, syncing, pullFromSheets]);
 
   // Auto-flush pending queue immediately to Firestore (and/or Sheets) with error cooldown
   useEffect(() => {
