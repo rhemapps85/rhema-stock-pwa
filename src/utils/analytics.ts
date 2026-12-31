@@ -1,12 +1,13 @@
-import type {
-  AccountFund,
-  CashFlowEntry,
-  Category,
-  Payable,
-  Product,
-  Purchase,
-  Receivable,
-  Sale,
+import {
+  isCreditCardAccountType,
+  type AccountFund,
+  type CashFlowEntry,
+  type Category,
+  type Payable,
+  type Product,
+  type Purchase,
+  type Receivable,
+  type Sale,
 } from '../types/domain';
 import { round2 } from './formatters';
 
@@ -128,7 +129,7 @@ export function computeDashboardKPIs(params: {
 
   const liquidezTotalNIO = round2(
     accounts
-      .filter((a) => a.activo)
+      .filter((a) => a.activo && !isCreditCardAccountType(a.tipo))
       .reduce((acc, a) => acc + (a.moneda === 'NIO' ? a.saldoActual : a.saldoActual * safeRate), 0)
   );
 

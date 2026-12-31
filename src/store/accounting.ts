@@ -1,18 +1,20 @@
-import type {
-  AccountingAccount,
-  AppState,
-  CashFlowEntry,
-  Category,
-  InventoryMovement,
-  JournalEntry,
-  JournalLine,
-  JournalOriginType,
-  Payable,
-  PayablePayment,
-  Purchase,
-  Receivable,
-  ReceivablePayment,
-  Sale,
+import {
+  isCreditCardAccountType,
+  type AccountFund,
+  type AccountingAccount,
+  type AppState,
+  type CashFlowEntry,
+  type Category,
+  type InventoryMovement,
+  type JournalEntry,
+  type JournalLine,
+  type JournalOriginType,
+  type Payable,
+  type PayablePayment,
+  type Purchase,
+  type Receivable,
+  type ReceivablePayment,
+  type Sale,
 } from '../types/domain';
 import { generateId, generateNextDocNumber, round2 } from '../utils/formatters';
 
@@ -24,6 +26,7 @@ export const DEFAULT_ACCOUNTING_ACCOUNTS: AccountingAccount[] = [
   { id: 'ACC-1105', codigo: '1105', nombre: 'Inventario de Ropa', tipo: 'Activo', naturaleza: 'Deudora', sistema: true, activo: true },
   { id: 'ACC-1201', codigo: '1201', nombre: 'Mobiliario y Equipo', tipo: 'Activo', naturaleza: 'Deudora', sistema: true, activo: true },
   { id: 'ACC-2101', codigo: '2101', nombre: 'Cuentas por Pagar (Proveedores)', tipo: 'Pasivo', naturaleza: 'Acreedora', sistema: true, activo: true },
+  { id: 'ACC-2102', codigo: '2102', nombre: 'Tarjetas de Crédito por Pagar', tipo: 'Pasivo', naturaleza: 'Acreedora', sistema: true, activo: true },
   { id: 'ACC-2201', codigo: '2201', nombre: 'Préstamos por Pagar', tipo: 'Pasivo', naturaleza: 'Acreedora', sistema: true, activo: true },
   { id: 'ACC-3101', codigo: '3101', nombre: 'Capital y Aportes', tipo: 'Patrimonio', naturaleza: 'Acreedora', sistema: true, activo: true },
   { id: 'ACC-3201', codigo: '3201', nombre: 'Resultados Acumulados', tipo: 'Patrimonio', naturaleza: 'Acreedora', sistema: true, activo: true },
@@ -60,6 +63,12 @@ function resolveAccount(accounts: AccountingAccount[], codigo: string): Accounti
     DEFAULT_ACCOUNTING_ACCOUNTS.find((a) => a.codigo === codigo) ||
     DEFAULT_ACCOUNTING_ACCOUNTS[0]
   );
+}
+
+function resolveFundAccountCode(fundAccounts: AccountFund[], fundId?: string): string {
+  if (!fundId) return '1101';
+  const fund = fundAccounts.find((f) => f.id === fundId);
+  return isCreditCardAccountType(fund?.tipo) ? '2102' : '1101';
 }
 
 function resolveAccountByIdOrCode(
@@ -156,7 +165,8 @@ export function buildSaleJournalEntry(
   accounts: AccountingAccount[],
   sale: Sale,
   numero: string,
-  categories: Category[] = []
+  categories: Category[] = [],
+  fundAccounts: AccountFund[] = []
 ): JournalEntry | null {
   const total = round2(sale.totalNIO);
   const delivery = round2(sale.deliveryNIO || 0);
@@ -169,7 +179,8 @@ export function buildSaleJournalEntry(
     if (sale.metodoPago === 'Crédito') {
       lineas.push(makeLine(accounts, '1102', total, 0, `CxC ${sale.cliente}`));
     } else {
-      lineas.push(makeLine(accounts, '1101', total, 0, `${sale.metodoPago} · ${sale.cliente}`));
+      const fundCode = resolveFundAccountCode(fundAccounts, sale.cuentaId);
+      lineas.push(makeLine(accounts, fundCode, total, 0, `${sale.metodoPago} · ${sale.cliente}`));
     }
 
     if (ventasNetas > 0) {
@@ -263,7 +274,8 @@ export function buildPurchaseJournalEntry(
   accounts: AccountingAccount[],
   purchase: Purchase,
   numero: string,
-  categories: Category[] = []
+  categories: Category[] = [],
+  fundAccounts: AccountFund[] = []
 ): JournalEntry | null {
   const total = round2(purchase.totalNIO);
   if (total <= 0) return null;
@@ -296,10 +308,11 @@ export function buildPurchaseJournalEntry(
     lineas.push(makeLine(accounts, '1103', total, 0, `Entrada compra ${purchase.numero}`));
   }
 
+  const fundCode = resolveFundAccountCode(fundAccounts, purchase.cuentaId);
   lineas.push(
     purchase.metodoPago === 'Crédito'
       ? makeLine(accounts, '2101', 0, total, `CxP ${purchase.proveedor}`)
-      : makeLine(accounts, '1101', 0, total, `${purchase.metodoPago} · ${purchase.proveedor}`)
+      : makeLine(accounts, fundCode, 0, total, `${purchase.metodoPago} · ${purchase.proveedor}`)
   );
 
   return finalizeEntry({
@@ -319,13 +332,15 @@ export function buildReceivablePaymentJournalEntry(
   payment: ReceivablePayment,
   receivable: Receivable | undefined,
   cashFlowEntry: CashFlowEntry | undefined,
-  numero: string
+  numero: string,
+  fundAccounts: AccountFund[] = []
 ): JournalEntry | null {
   const monto = round2(payment.montoNIO);
   if (monto <= 0) return null;
   const difCamb = round2(cashFlowEntry?.diferencialCambiarioNIO || 0);
+  const fundCode = resolveFundAccountCode(fundAccounts, payment.cuentaId);
   const lineas: JournalLine[] = [
-    makeLine(accounts, '1101', monto, 0, `Cobro CxC ${receivable?.ventaNumero || payment.cxcId}`),
+    makeLine(accounts, fundCode, monto, 0, `Cobro CxC ${receivable?.ventaNumero || payment.cxcId}`),
   ];
 
   if (difCamb > 0 && monto > difCamb) {
@@ -356,7 +371,8 @@ export function buildPayablePaymentJournalEntry(
   payment: PayablePayment,
   payable: Payable | undefined,
   cashFlowEntry: CashFlowEntry | undefined,
-  numero: string
+  numero: string,
+  fundAccounts: AccountFund[] = []
 ): JournalEntry | null {
   const monto = round2(payment.montoNIO);
   if (monto <= 0) return null;
@@ -374,7 +390,8 @@ export function buildPayablePaymentJournalEntry(
     lineas.push(makeLine(accounts, '2101', monto, 0, payable?.proveedor));
   }
 
-  lineas.push(makeLine(accounts, '1101', 0, monto, `Pago CxP ${payable?.compraNumero || payment.cxpId}`));
+  const fundCode = resolveFundAccountCode(fundAccounts, payment.cuentaId);
+  lineas.push(makeLine(accounts, fundCode, 0, monto, `Pago CxP ${payable?.compraNumero || payment.cxpId}`));
 
   return finalizeEntry({
     numero,
@@ -392,7 +409,8 @@ export function buildManualCashFlowJournalEntry(
   accounts: AccountingAccount[],
   entry: CashFlowEntry,
   numero: string,
-  rubroAccountMap: Record<string, string> = {}
+  rubroAccountMap: Record<string, string> = {},
+  fundAccounts: AccountFund[] = []
 ): JournalEntry | null {
   const monto = round2(entry.montoNIO);
   if (monto <= 0) return null;
@@ -402,8 +420,10 @@ export function buildManualCashFlowJournalEntry(
   if (entry.tipo === 'TRANSFERENCIA') {
     const diff = round2(entry.diferencialCambiarioNIO || 0);
     const entradaNIO = round2(monto + diff);
-    lineas.push(makeLine(accounts, '1101', entradaNIO, 0, `Entrada transferencia (${entry.cuentaDestinoId || ''})`));
-    lineas.push(makeLine(accounts, '1101', 0, monto, `Salida transferencia (${entry.cuentaOrigenId || ''})`));
+    const destCode = resolveFundAccountCode(fundAccounts, entry.cuentaDestinoId);
+    const origCode = resolveFundAccountCode(fundAccounts, entry.cuentaOrigenId);
+    lineas.push(makeLine(accounts, destCode, entradaNIO, 0, `Entrada transferencia (${entry.cuentaDestinoId || ''})`));
+    lineas.push(makeLine(accounts, origCode, 0, monto, `Salida transferencia (${entry.cuentaOrigenId || ''})`));
     if (diff > 0) {
       lineas.push(makeLine(accounts, '4202', 0, diff, 'Diferencial cambiario transferencia'));
     } else if (diff < 0) {
@@ -414,12 +434,14 @@ export function buildManualCashFlowJournalEntry(
     const fallbackCode =
       lowerRubro.includes('aporte') || lowerRubro.includes('capital') ? '3101' : '4201';
     const creditAcc = resolveAccountByIdOrCode(accounts, mappedAccId, fallbackCode);
-    lineas.push(makeLine(accounts, '1101', monto, 0, entry.rubro));
+    const destCode = resolveFundAccountCode(fundAccounts, entry.cuentaDestinoId);
+    lineas.push(makeLine(accounts, destCode, monto, 0, entry.rubro));
     lineas.push(makeLineForAccount(creditAcc, 0, monto, entry.rubro));
   } else {
     const debitAcc = resolveAccountByIdOrCode(accounts, mappedAccId, '6101');
+    const origCode = resolveFundAccountCode(fundAccounts, entry.cuentaOrigenId);
     lineas.push(makeLineForAccount(debitAcc, monto, 0, entry.rubro));
-    lineas.push(makeLine(accounts, '1101', 0, monto, entry.rubro));
+    lineas.push(makeLine(accounts, origCode, 0, monto, entry.rubro));
   }
 
   return finalizeEntry({
@@ -589,13 +611,14 @@ export function rebuildAllJournalEntries(state: AppState): JournalEntry[] {
 
   const cats = state.categories || [];
   const rubroMap = state.config.rubroAccountMap || {};
+  const fundAccounts = state.accounts || [];
 
   for (const s of state.sales) {
-    const e = buildSaleJournalEntry(accounts, s, nextNum(), cats);
+    const e = buildSaleJournalEntry(accounts, s, nextNum(), cats, fundAccounts);
     if (e) rawEntries.push(e);
   }
   for (const p of state.purchases) {
-    const e = buildPurchaseJournalEntry(accounts, p, nextNum(), cats);
+    const e = buildPurchaseJournalEntry(accounts, p, nextNum(), cats, fundAccounts);
     if (e) rawEntries.push(e);
   }
   for (const r of state.receivables) {
@@ -613,18 +636,18 @@ export function rebuildAllJournalEntries(state: AppState): JournalEntry[] {
   for (const rp of state.receivablePayments) {
     const rec = state.receivables.find((r) => r.id === rp.cxcId);
     const cf = state.cashFlow.find((c) => c.referenciaTipo === 'Pago_CxC' && c.referenciaId === rp.id);
-    const e = buildReceivablePaymentJournalEntry(accounts, rp, rec, cf, nextNum());
+    const e = buildReceivablePaymentJournalEntry(accounts, rp, rec, cf, nextNum(), fundAccounts);
     if (e) rawEntries.push(e);
   }
   for (const pp of state.payablePayments) {
     const pay = state.payables.find((p) => p.id === pp.cxpId);
     const cf = state.cashFlow.find((c) => c.referenciaTipo === 'Pago_CxP' && c.referenciaId === pp.id);
-    const e = buildPayablePaymentJournalEntry(accounts, pp, pay, cf, nextNum());
+    const e = buildPayablePaymentJournalEntry(accounts, pp, pay, cf, nextNum(), fundAccounts);
     if (e) rawEntries.push(e);
   }
   for (const cf of state.cashFlow) {
     if (!cf.referenciaTipo || cf.referenciaTipo === 'Manual' || cf.referenciaTipo === 'Transferencia') {
-      const e = buildManualCashFlowJournalEntry(accounts, cf, nextNum(), rubroMap);
+      const e = buildManualCashFlowJournalEntry(accounts, cf, nextNum(), rubroMap, fundAccounts);
       if (e) rawEntries.push(e);
     }
   }

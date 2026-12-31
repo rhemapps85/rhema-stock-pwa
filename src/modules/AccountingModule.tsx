@@ -24,7 +24,7 @@ import {
   registerManualJournalEntry,
 } from '../store/engine';
 import type { ActionResult } from '../store/engine';
-import type { AppState, JournalEntry, JournalOriginType } from '../types/domain';
+import { isCreditCardAccountType, type AppState, type JournalEntry, type JournalOriginType } from '../types/domain';
 import { formatDateTimeNI, formatMoney, round2 } from '../utils/formatters';
 
 interface Props {
@@ -102,7 +102,7 @@ export const AccountingModule: React.FC<Props> = ({ state, applyAction }) => {
     const safeRate = rate > 0 ? rate : 36.62;
     const liquidezNIO = round2(
       state.accounts
-        .filter((a) => a.activo)
+        .filter((a) => a.activo && !isCreditCardAccountType(a.tipo))
         .reduce((acc, a) => acc + (a.moneda === 'NIO' ? a.saldoActual : a.saldoActual * safeRate), 0)
     );
     let saldo1101 = 0;

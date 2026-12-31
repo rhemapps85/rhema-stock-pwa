@@ -97,6 +97,10 @@ export const DEFAULT_ACCOUNT_TYPES = [
   'Tarjeta de Crédito',
 ];
 
+export function isCreditCardAccountType(tipo?: string): boolean {
+  return Boolean(tipo && tipo.toLowerCase().includes('tarjeta'));
+}
+
 export interface AccountFund {
   id: string;
   nombre: string; // Caja Principal C$, Banco Lafise $, Billetera Móvil, Tarjeta BAC

@@ -16,6 +16,7 @@ import { upsertAccount, upsertAccountingAccount } from '../store/engine';
 import type { ActionResult } from '../store/engine';
 import {
   DEFAULT_ACCOUNT_TYPES,
+  isCreditCardAccountType,
   type AccountFund,
   type AccountingAccount,
   type AccountingAccountType,
@@ -738,6 +739,12 @@ export const ParametrizationModule: React.FC<Props> = ({
                 }
                 className="w-full rounded-lg border border-slate-200 px-3 py-2"
               />
+              {isCreditCardAccountType(accountForm.tipo) && (
+                <p className="mt-1 text-xs text-amber-700">
+                  Para Tarjeta de Crédito, ingresa tu deuda actual (se registrará como pasivo en{' '}
+                  <span className="font-semibold">2102</span> y no afectará la Liquidez en Caja).
+                </p>
+              )}
             </div>
           )}
           <label className="flex items-center gap-2 text-slate-700">

@@ -1,27 +1,28 @@
-import type {
-  AccountFund,
-  AccountingAccount,
-  AppState,
-  AuditLogEntry,
-  CashFlowEntry,
-  Category,
-  Contact,
-  CurrencyCode,
-  InventoryMovement,
-  JournalEntry,
-  JournalLine,
-  MonthlyClose,
-  Order,
-  OrderStatus,
-  Payable,
-  PayablePayment,
-  PaymentMethod,
-  Product,
-  Purchase,
-  Receivable,
-  ReceivablePayment,
-  Sale,
-  SyncQueueItem,
+import {
+  isCreditCardAccountType,
+  type AccountFund,
+  type AccountingAccount,
+  type AppState,
+  type AuditLogEntry,
+  type CashFlowEntry,
+  type Category,
+  type Contact,
+  type CurrencyCode,
+  type InventoryMovement,
+  type JournalEntry,
+  type JournalLine,
+  type MonthlyClose,
+  type Order,
+  type OrderStatus,
+  type Payable,
+  type PayablePayment,
+  type PaymentMethod,
+  type Product,
+  type Purchase,
+  type Receivable,
+  type ReceivablePayment,
+  type Sale,
+  type SyncQueueItem,
 } from '../types/domain';
 import {
   convertCurrency,
@@ -546,7 +547,8 @@ export function registerPurchase(
     accountingAccounts,
     purchase,
     nextJournalNumber(state),
-    state.categories
+    state.categories,
+    state.accounts
   );
 
   const nextState: AppState = {
@@ -750,7 +752,8 @@ export function updatePurchase(
         ensureAccountingAccounts(applied.state),
         updatedPurchase,
         nextJournalNumber(applied.state),
-        applied.state.categories
+        applied.state.categories,
+        applied.state.accounts
       )
     ),
     auditLog: appendAudit(
@@ -1006,7 +1009,8 @@ export function registerSale(
     accountingAccounts,
     sale,
     nextJournalNumber(state),
-    state.categories
+    state.categories,
+    state.accounts
   );
 
   const nextState: AppState = {
@@ -1119,7 +1123,8 @@ export function registerReceivablePayment(
     payment,
     rec,
     flow,
-    nextJournalNumber(state)
+    nextJournalNumber(state),
+    state.accounts
   );
 
   const nextState: AppState = {
@@ -1234,7 +1239,8 @@ export function registerPayablePayment(
     payment,
     pay,
     flow,
-    nextJournalNumber(state)
+    nextJournalNumber(state),
+    state.accounts
   );
 
   const nextState: AppState = {
@@ -1329,7 +1335,8 @@ export function registerManualCashFlow(
     accountingAccounts,
     entry,
     nextJournalNumber(state),
-    state.config.rubroAccountMap
+    state.config.rubroAccountMap,
+    state.accounts
   );
 
   const nextState: AppState = {
@@ -1423,7 +1430,8 @@ export function registerAccountTransfer(
     accountingAccounts,
     entry,
     nextJournalNumber(state),
-    state.config.rubroAccountMap
+    state.config.rubroAccountMap,
+    state.accounts
   );
 
   const nextState: AppState = {
@@ -1706,7 +1714,9 @@ export function upsertAccount(
   }
 
   const id = generateNextDocNumber('CTA', state.accounts.map((a) => a.id));
-  const initialBalance = round2(Number(input.saldoInicial) || 0);
+  const rawInitial = round2(Number(input.saldoInicial) || 0);
+  const isCard = isCreditCardAccountType(input.tipo);
+  const initialBalance = isCard && rawInitial !== 0 ? -Math.abs(rawInitial) : rawInitial;
   const newAcc: AccountFund = {
     id,
     nombre: cleanName,
@@ -1720,7 +1730,44 @@ export function upsertAccount(
   const accountingAccounts = ensureAccountingAccounts(state);
   let journalEntries = state.journalEntries;
 
-  if (initialBalance > 0) {
+  if (isCard && rawInitial !== 0) {
+    const absDebt = Math.abs(rawInitial);
+    const dualDebt = convertCurrency(absDebt, input.moneda, state.config.tasaCambio);
+    const acc3101 = accountingAccounts.find((a) => a.codigo === '3101') || accountingAccounts[0];
+    const acc2102 = accountingAccounts.find((a) => a.codigo === '2102') || accountingAccounts[0];
+    const cardInitEntry: JournalEntry = {
+      id: generateId('AST'),
+      numero: nextJournalNumber(state),
+      fecha: new Date().toISOString(),
+      descripcion: `Saldo inicial Tarjeta ${cleanName}`,
+      origenTipo: 'Manual',
+      tasaCambio: dualDebt.tasaCambio,
+      totalDebeNIO: dualDebt.montoNIO,
+      totalHaberNIO: dualDebt.montoNIO,
+      lineas: [
+        {
+          id: generateId('JLN'),
+          cuentaContableId: acc3101.id,
+          cuentaCodigo: acc3101.codigo,
+          cuentaNombre: acc3101.nombre,
+          debeNIO: dualDebt.montoNIO,
+          haberNIO: 0,
+          nota: `Deuda inicial tarjeta ${cleanName}`,
+        },
+        {
+          id: generateId('JLN'),
+          cuentaContableId: acc2102.id,
+          cuentaCodigo: acc2102.codigo,
+          cuentaNombre: acc2102.nombre,
+          debeNIO: 0,
+          haberNIO: dualDebt.montoNIO,
+          nota: `Saldo inicial ${cleanName}`,
+        },
+      ],
+      usuario: state.config.usuarioActual,
+    };
+    journalEntries = [cardInitEntry, ...(journalEntries || [])];
+  } else if (!isCard && initialBalance > 0) {
     const dualInit = convertCurrency(initialBalance, input.moneda, state.config.tasaCambio);
     const initFlow: CashFlowEntry = {
       id: generateNextDocNumber('FLJ', cashFlow.map((c) => c.id)),
@@ -1743,7 +1790,8 @@ export function upsertAccount(
       accountingAccounts,
       initFlow,
       nextJournalNumber(state),
-      { ...(state.config.rubroAccountMap || {}), 'Aportes de capital': 'ACC-3101' }
+      { ...(state.config.rubroAccountMap || {}), 'Aportes de capital': 'ACC-3101' },
+      [...state.accounts, newAcc]
     );
     journalEntries = upsertJournalForOrigin(state, initEntry);
   }
@@ -1856,7 +1904,8 @@ export function updateManualCashFlow(
     accountingAccounts,
     updatedEntry,
     nextJournalNumber(state),
-    state.config.rubroAccountMap
+    state.config.rubroAccountMap,
+    state.accounts
   );
 
   const nextState: AppState = {
@@ -2138,7 +2187,8 @@ export function updateSale(
         ensureAccountingAccounts(applied.state),
         updatedSale,
         nextJournalNumber(applied.state),
-        applied.state.categories
+        applied.state.categories,
+        applied.state.accounts
       )
     ),
     auditLog: appendAudit(
@@ -2626,7 +2676,7 @@ export function reconcileCashBalanceWithAccounting(state: AppState): ActionResul
   const safeRate = state.config.tasaCambio > 0 ? state.config.tasaCambio : 36.62;
   const liquidezTotalNIO = round2(
     state.accounts
-      .filter((a) => a.activo)
+      .filter((a) => a.activo && !isCreditCardAccountType(a.tipo))
       .reduce((acc, a) => acc + (a.moneda === 'NIO' ? a.saldoActual : a.saldoActual * safeRate), 0)
   );
 

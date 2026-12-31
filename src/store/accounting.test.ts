@@ -11,12 +11,15 @@ import {
   deleteManualPayable,
   rebuildAccountingHistory,
   registerAccountTransfer,
+  registerManualCashFlow,
   registerManualJournalEntry,
   registerManualPayable,
   registerManualReceivable,
   registerSale,
   upsertAccount,
 } from './engine';
+import { isCreditCardAccountType } from '../types/domain';
+import { computeDashboardKPIs } from '../utils/analytics';
 
 describe('Accounting Engine (Partida Doble)', () => {
   it('reconstructs balanced journal entries from demo history', () => {
@@ -235,5 +238,78 @@ describe('Accounting Engine (Partida Doble)', () => {
       }
     }
     expect(Math.abs(liquidezNIO - saldo1101)).toBeLessThanOrEqual(0.05);
+  });
+
+  it('handles Tarjeta de Crédito as liability (2102) excluded from cash liquidity', () => {
+    const demo = createPaletasDemoState();
+    const rebuilt = rebuildAccountingHistory(demo);
+    expect(rebuilt.ok).toBe(true);
+
+    const baseKpis = computeDashboardKPIs({
+      ...rebuilt.state,
+      tasaCambio: rebuilt.state.config.tasaCambio,
+    });
+
+    // 1. Create a Tarjeta de Crédito account with $200 initial debt
+    const cardRes = upsertAccount(rebuilt.state, {
+      nombre: 'Visa BAC USD',
+      tipo: 'Tarjeta de Crédito',
+      moneda: 'USD',
+      saldoInicial: 200,
+      activo: true,
+    });
+    expect(cardRes.ok).toBe(true);
+
+    const cardAcc = cardRes.state.accounts.find((a) => a.nombre === 'Visa BAC USD')!;
+    expect(isCreditCardAccountType(cardAcc.tipo)).toBe(true);
+    expect(cardAcc.saldoActual).toBe(-200);
+
+    // Liquidez en Caja/Bancos must NOT decrease when adding a credit card with debt
+    const afterCardKpis = computeDashboardKPIs({
+      ...cardRes.state,
+      tasaCambio: cardRes.state.config.tasaCambio,
+    });
+    expect(afterCardKpis.liquidezTotalNIO).toBe(baseKpis.liquidezTotalNIO);
+
+    // 2. Register an operating expense ($50) paid with the credit card
+    const expenseRes = registerManualCashFlow(cardRes.state, {
+      fecha: new Date().toISOString(),
+      tipo: 'EGRESO',
+      rubro: 'Publicidad',
+      cuentaId: cardAcc.id,
+      montoOriginal: 50,
+      moneda: 'USD',
+      descripcion: 'Pauta en redes con tarjeta',
+    });
+    expect(expenseRes.ok).toBe(true);
+    const cardAfterExpense = expenseRes.state.accounts.find((a) => a.id === cardAcc.id)!;
+    expect(cardAfterExpense.saldoActual).toBe(-250);
+
+    // 3. Pay $100 toward the credit card from a NIO/USD cash/bank account
+    const bankAcc = expenseRes.state.accounts.find((a) => !isCreditCardAccountType(a.tipo) && a.activo)!;
+    const payRes = registerAccountTransfer(expenseRes.state, {
+      fecha: new Date().toISOString(),
+      cuentaOrigenId: bankAcc.id,
+      cuentaDestinoId: cardAcc.id,
+      montoOrigen: bankAcc.moneda === 'USD' ? 100 : 100 * expenseRes.state.config.tasaCambio,
+      tasaAplicada: expenseRes.state.config.tasaCambio,
+      notas: 'Abono a Visa BAC',
+    });
+    expect(payRes.ok).toBe(true);
+
+    const cardFinal = payRes.state.accounts.find((a) => a.id === cardAcc.id)!;
+    expect(cardFinal.saldoActual).toBe(-150);
+
+    // Verify 2102 balance matches credit card debt in NIO (150 * tasaCambio)
+    const rate = payRes.state.config.tasaCambio;
+    let saldo2102 = 0;
+    for (const e of payRes.state.journalEntries || []) {
+      for (const l of e.lineas) {
+        if (l.cuentaCodigo === '2102') {
+          saldo2102 += l.haberNIO - l.debeNIO;
+        }
+      }
+    }
+    expect(Math.abs(saldo2102 - 150 * rate)).toBeLessThanOrEqual(0.1);
   });
 });

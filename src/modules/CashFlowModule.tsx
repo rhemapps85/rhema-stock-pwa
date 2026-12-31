@@ -17,6 +17,7 @@ import {
 import type { ActionResult } from '../store/engine';
 import {
   DEFAULT_ACCOUNT_TYPES,
+  isCreditCardAccountType,
   type AccountFund,
   type AppState,
   type CashFlowEntry,
@@ -565,6 +566,12 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
                 }
                 className="w-full rounded-lg border border-slate-200 px-3 py-2"
               />
+              {isCreditCardAccountType(accountForm.tipo) && (
+                <p className="mt-1 text-xs text-amber-700">
+                  Para Tarjeta de Crédito, ingresa tu deuda actual (se registrará como pasivo en{' '}
+                  <span className="font-semibold">2102</span> y no afectará la Liquidez en Caja).
+                </p>
+              )}
             </div>
           )}
           <label className="flex items-center gap-2 text-slate-700 pt-1">
