@@ -81,12 +81,30 @@ export function App() {
     importFullState,
   } = useAppStore();
 
-  const [activeTab, setActiveTab] = useState('dashboard');
+  const [activeTab, setActiveTab] = useState(() => {
+    try {
+      const saved = localStorage.getItem('rhema_active_tab_v1');
+      if (saved && NAV_ITEMS.some((n) => n.id === saved)) {
+        return saved;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return 'dashboard';
+  });
   const [saleToEdit, setSaleToEdit] = useState<Sale | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [fontScale, setFontScale] = useState<FontScale>(() => loadFontScale());
   const [theme, setTheme] = useState<ThemeMode>(() => loadTheme());
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('rhema_active_tab_v1', activeTab);
+    } catch {
+      // ignore storage errors
+    }
+  }, [activeTab]);
 
   useEffect(() => {
     applyFontScale(fontScale);
