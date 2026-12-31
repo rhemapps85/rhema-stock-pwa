@@ -203,6 +203,12 @@ export interface Receivable {
   saldoPendienteNIO: number;
   tasaCambio: number;
   estado: 'Pendiente' | 'Parcial' | 'Pagada' | 'Vencida';
+  origen?: 'Venta' | 'Manual';
+  esSaldoInicial?: boolean;
+  concepto?: string;
+  cuentaContrapartidaId?: string;
+  monedaOriginal?: CurrencyCode;
+  montoOriginalMoneda?: number;
 }
 
 export interface ReceivablePayment {
@@ -230,6 +236,12 @@ export interface Payable {
   saldoPendienteNIO: number;
   tasaCambio: number;
   estado: 'Pendiente' | 'Parcial' | 'Pagada' | 'Vencida';
+  origen?: 'Compra' | 'Manual';
+  esSaldoInicial?: boolean;
+  concepto?: string;
+  cuentaContrapartidaId?: string;
+  monedaOriginal?: CurrencyCode;
+  montoOriginalMoneda?: number;
 }
 
 export interface PayablePayment {
@@ -368,6 +380,8 @@ export type JournalOriginType =
   | 'Compra'
   | 'Pago_CxC'
   | 'Pago_CxP'
+  | 'CxC_Manual'
+  | 'CxP_Manual'
   | 'CashFlow'
   | 'Ajuste_Inventario'
   | 'Manual';

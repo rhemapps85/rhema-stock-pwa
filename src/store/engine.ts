@@ -34,6 +34,8 @@ import {
 import {
   buildInventoryAdjustmentJournalEntry,
   buildManualCashFlowJournalEntry,
+  buildManualPayableJournalEntry,
+  buildManualReceivableJournalEntry,
   buildPayablePaymentJournalEntry,
   buildPurchaseJournalEntry,
   buildReceivablePaymentJournalEntry,
@@ -2589,6 +2591,354 @@ export function rebuildAccountingHistory(state: AppState): ActionResult {
         'SYSTEM',
         `Reconstruidos ${journalEntries.length} asientos contables desde historial.`
       ),
+    },
+  };
+}
+
+export function registerManualReceivable(
+  state: AppState,
+  input: {
+    cliente: string;
+    concepto: string;
+    fechaEmision: string;
+    fechaVencimiento: string;
+    moneda: CurrencyCode;
+    tasaCambio?: number;
+    montoOriginal: number;
+    esSaldoInicial: boolean;
+    cuentaContrapartidaId?: string;
+    adminOverride?: boolean;
+  }
+): ActionResult {
+  const periodCheck = canWriteInPeriod(state, input.fechaEmision, input.adminOverride);
+  if (!periodCheck.allowed) return { ok: false, error: periodCheck.reason, state };
+  if (!input.cliente.trim()) return { ok: false, error: 'El nombre del cliente es obligatorio.', state };
+  if (input.montoOriginal <= 0) return { ok: false, error: 'El monto debe ser mayor a cero.', state };
+
+  const rate = input.tasaCambio && input.tasaCambio > 0 ? input.tasaCambio : state.config.tasaCambio;
+  const dual = convertCurrency(input.montoOriginal, input.moneda, rate);
+  const id = generateNextDocNumber('CXC', state.receivables.map((r) => r.id));
+  const accountingAccounts = ensureAccountingAccounts(state);
+  const contraId = input.cuentaContrapartidaId || 'ACC-3101';
+
+  const rec: Receivable = {
+    id,
+    ventaId: '',
+    ventaNumero: input.concepto.trim() || (input.esSaldoInicial ? 'Saldo Inicial' : 'CxC Manual'),
+    cliente: input.cliente.trim(),
+    fechaEmision: input.fechaEmision,
+    fechaVencimiento: input.fechaVencimiento,
+    montoOriginalNIO: dual.montoNIO,
+    saldoPendienteNIO: dual.montoNIO,
+    tasaCambio: rate,
+    estado: 'Pendiente',
+    origen: 'Manual',
+    esSaldoInicial: input.esSaldoInicial,
+    concepto: input.concepto.trim(),
+    cuentaContrapartidaId: contraId,
+    monedaOriginal: input.moneda,
+    montoOriginalMoneda: dual.montoOriginal,
+  };
+
+  const entry = buildManualReceivableJournalEntry(accountingAccounts, rec, nextJournalNumber(state));
+
+  return {
+    ok: true,
+    state: {
+      ...state,
+      receivables: [rec, ...state.receivables],
+      accountingAccounts,
+      journalEntries: upsertJournalForOrigin(state, entry),
+      auditLog: appendAudit(
+        state,
+        'Cuentas por Cobrar',
+        'REGISTRAR_CXC_MANUAL',
+        rec.id,
+        `${rec.esSaldoInicial ? 'Saldo Inicial' : 'Manual'} ${rec.cliente}: C$ ${dual.montoNIO}`
+      ),
+      syncQueue: enqueueSync(state, 'receivables', rec),
+    },
+  };
+}
+
+export function updateManualReceivable(
+  state: AppState,
+  cxcId: string,
+  input: {
+    cliente: string;
+    concepto: string;
+    fechaEmision: string;
+    fechaVencimiento: string;
+    moneda: CurrencyCode;
+    tasaCambio?: number;
+    montoOriginal: number;
+    esSaldoInicial: boolean;
+    cuentaContrapartidaId?: string;
+    adminOverride?: boolean;
+  }
+): ActionResult {
+  const existing = state.receivables.find((r) => r.id === cxcId);
+  if (!existing) return { ok: false, error: 'Cuenta por cobrar no encontrada.', state };
+  if (existing.origen !== 'Manual' && existing.ventaId) {
+    return { ok: false, error: 'Solo se pueden editar aquí registros creados manualmente.', state };
+  }
+  const hasPayments = state.receivablePayments.some((p) => p.cxcId === cxcId);
+  if (hasPayments) {
+    return { ok: false, error: 'Esta CxC ya tiene abonos registrados. Anula los abonos antes de editarla.', state };
+  }
+  const periodCheck = canWriteInPeriod(state, input.fechaEmision, input.adminOverride);
+  if (!periodCheck.allowed) return { ok: false, error: periodCheck.reason, state };
+  if (!input.cliente.trim()) return { ok: false, error: 'El nombre del cliente es obligatorio.', state };
+  if (input.montoOriginal <= 0) return { ok: false, error: 'El monto debe ser mayor a cero.', state };
+
+  const rate = input.tasaCambio && input.tasaCambio > 0 ? input.tasaCambio : state.config.tasaCambio;
+  const dual = convertCurrency(input.montoOriginal, input.moneda, rate);
+  const accountingAccounts = ensureAccountingAccounts(state);
+  const contraId = input.cuentaContrapartidaId || 'ACC-3101';
+
+  const updated: Receivable = {
+    ...existing,
+    ventaNumero: input.concepto.trim() || (input.esSaldoInicial ? 'Saldo Inicial' : 'CxC Manual'),
+    cliente: input.cliente.trim(),
+    fechaEmision: input.fechaEmision,
+    fechaVencimiento: input.fechaVencimiento,
+    montoOriginalNIO: dual.montoNIO,
+    saldoPendienteNIO: dual.montoNIO,
+    tasaCambio: rate,
+    origen: 'Manual',
+    esSaldoInicial: input.esSaldoInicial,
+    concepto: input.concepto.trim(),
+    cuentaContrapartidaId: contraId,
+    monedaOriginal: input.moneda,
+    montoOriginalMoneda: dual.montoOriginal,
+  };
+
+  const entry = buildManualReceivableJournalEntry(accountingAccounts, updated, nextJournalNumber(state));
+
+  return {
+    ok: true,
+    state: {
+      ...state,
+      receivables: state.receivables.map((r) => (r.id === cxcId ? updated : r)),
+      accountingAccounts,
+      journalEntries: upsertJournalForOrigin(state, entry),
+      auditLog: appendAudit(
+        state,
+        'Cuentas por Cobrar',
+        'EDITAR_CXC_MANUAL',
+        updated.id,
+        `Editada ${updated.id} (${updated.cliente}): C$ ${dual.montoNIO}`
+      ),
+      syncQueue: enqueueSync(state, 'receivables', updated),
+    },
+  };
+}
+
+export function deleteManualReceivable(
+  state: AppState,
+  cxcId: string,
+  adminOverride = false
+): ActionResult {
+  const existing = state.receivables.find((r) => r.id === cxcId);
+  if (!existing) return { ok: false, error: 'Cuenta por cobrar no encontrada.', state };
+  if (existing.origen !== 'Manual' && existing.ventaId) {
+    return { ok: false, error: 'Solo se pueden eliminar aquí registros creados manualmente.', state };
+  }
+  const hasPayments = state.receivablePayments.some((p) => p.cxcId === cxcId);
+  if (hasPayments) {
+    return { ok: false, error: 'Esta CxC ya tiene abonos registrados. Anula los abonos primero.', state };
+  }
+  const periodCheck = canWriteInPeriod(state, existing.fechaEmision, adminOverride);
+  if (!periodCheck.allowed) return { ok: false, error: periodCheck.reason, state };
+
+  return {
+    ok: true,
+    state: {
+      ...state,
+      receivables: state.receivables.filter((r) => r.id !== cxcId),
+      journalEntries: removeJournalForOrigin(state, 'CxC_Manual', cxcId),
+      auditLog: appendAudit(
+        state,
+        'Cuentas por Cobrar',
+        'ELIMINAR_CXC_MANUAL',
+        cxcId,
+        `Eliminada ${cxcId} (${existing.cliente}) por C$ ${existing.montoOriginalNIO}`
+      ),
+      syncQueue: enqueueSync(state, 'receivables', { deletedId: cxcId }),
+    },
+  };
+}
+
+export function registerManualPayable(
+  state: AppState,
+  input: {
+    proveedor: string;
+    concepto: string;
+    fechaEmision: string;
+    fechaVencimiento: string;
+    moneda: CurrencyCode;
+    tasaCambio?: number;
+    montoOriginal: number;
+    esSaldoInicial: boolean;
+    cuentaContrapartidaId?: string;
+    adminOverride?: boolean;
+  }
+): ActionResult {
+  const periodCheck = canWriteInPeriod(state, input.fechaEmision, input.adminOverride);
+  if (!periodCheck.allowed) return { ok: false, error: periodCheck.reason, state };
+  if (!input.proveedor.trim()) return { ok: false, error: 'El nombre del proveedor/acreedor es obligatorio.', state };
+  if (input.montoOriginal <= 0) return { ok: false, error: 'El monto debe ser mayor a cero.', state };
+
+  const rate = input.tasaCambio && input.tasaCambio > 0 ? input.tasaCambio : state.config.tasaCambio;
+  const dual = convertCurrency(input.montoOriginal, input.moneda, rate);
+  const id = generateNextDocNumber('CXP', state.payables.map((p) => p.id));
+  const accountingAccounts = ensureAccountingAccounts(state);
+  const contraId = input.cuentaContrapartidaId || 'ACC-3101';
+
+  const pay: Payable = {
+    id,
+    compraId: '',
+    compraNumero: input.concepto.trim() || (input.esSaldoInicial ? 'Saldo Inicial' : 'CxP Manual'),
+    proveedor: input.proveedor.trim(),
+    fechaEmision: input.fechaEmision,
+    fechaVencimiento: input.fechaVencimiento,
+    montoOriginalNIO: dual.montoNIO,
+    saldoPendienteNIO: dual.montoNIO,
+    tasaCambio: rate,
+    estado: 'Pendiente',
+    origen: 'Manual',
+    esSaldoInicial: input.esSaldoInicial,
+    concepto: input.concepto.trim(),
+    cuentaContrapartidaId: contraId,
+    monedaOriginal: input.moneda,
+    montoOriginalMoneda: dual.montoOriginal,
+  };
+
+  const entry = buildManualPayableJournalEntry(accountingAccounts, pay, nextJournalNumber(state));
+
+  return {
+    ok: true,
+    state: {
+      ...state,
+      payables: [pay, ...state.payables],
+      accountingAccounts,
+      journalEntries: upsertJournalForOrigin(state, entry),
+      auditLog: appendAudit(
+        state,
+        'Cuentas por Pagar',
+        'REGISTRAR_CXP_MANUAL',
+        pay.id,
+        `${pay.esSaldoInicial ? 'Saldo Inicial' : 'Manual'} ${pay.proveedor}: C$ ${dual.montoNIO}`
+      ),
+      syncQueue: enqueueSync(state, 'payables', pay),
+    },
+  };
+}
+
+export function updateManualPayable(
+  state: AppState,
+  cxpId: string,
+  input: {
+    proveedor: string;
+    concepto: string;
+    fechaEmision: string;
+    fechaVencimiento: string;
+    moneda: CurrencyCode;
+    tasaCambio?: number;
+    montoOriginal: number;
+    esSaldoInicial: boolean;
+    cuentaContrapartidaId?: string;
+    adminOverride?: boolean;
+  }
+): ActionResult {
+  const existing = state.payables.find((p) => p.id === cxpId);
+  if (!existing) return { ok: false, error: 'Cuenta por pagar no encontrada.', state };
+  if (existing.origen !== 'Manual' && existing.compraId) {
+    return { ok: false, error: 'Solo se pueden editar aquí registros creados manualmente.', state };
+  }
+  const hasPayments = state.payablePayments.some((p) => p.cxpId === cxpId);
+  if (hasPayments) {
+    return { ok: false, error: 'Esta CxP ya tiene pagos registrados. Anula los pagos antes de editarla.', state };
+  }
+  const periodCheck = canWriteInPeriod(state, input.fechaEmision, input.adminOverride);
+  if (!periodCheck.allowed) return { ok: false, error: periodCheck.reason, state };
+  if (!input.proveedor.trim()) return { ok: false, error: 'El nombre del proveedor/acreedor es obligatorio.', state };
+  if (input.montoOriginal <= 0) return { ok: false, error: 'El monto debe ser mayor a cero.', state };
+
+  const rate = input.tasaCambio && input.tasaCambio > 0 ? input.tasaCambio : state.config.tasaCambio;
+  const dual = convertCurrency(input.montoOriginal, input.moneda, rate);
+  const accountingAccounts = ensureAccountingAccounts(state);
+  const contraId = input.cuentaContrapartidaId || 'ACC-3101';
+
+  const updated: Payable = {
+    ...existing,
+    compraNumero: input.concepto.trim() || (input.esSaldoInicial ? 'Saldo Inicial' : 'CxP Manual'),
+    proveedor: input.proveedor.trim(),
+    fechaEmision: input.fechaEmision,
+    fechaVencimiento: input.fechaVencimiento,
+    montoOriginalNIO: dual.montoNIO,
+    saldoPendienteNIO: dual.montoNIO,
+    tasaCambio: rate,
+    origen: 'Manual',
+    esSaldoInicial: input.esSaldoInicial,
+    concepto: input.concepto.trim(),
+    cuentaContrapartidaId: contraId,
+    monedaOriginal: input.moneda,
+    montoOriginalMoneda: dual.montoOriginal,
+  };
+
+  const entry = buildManualPayableJournalEntry(accountingAccounts, updated, nextJournalNumber(state));
+
+  return {
+    ok: true,
+    state: {
+      ...state,
+      payables: state.payables.map((p) => (p.id === cxpId ? updated : p)),
+      accountingAccounts,
+      journalEntries: upsertJournalForOrigin(state, entry),
+      auditLog: appendAudit(
+        state,
+        'Cuentas por Pagar',
+        'EDITAR_CXP_MANUAL',
+        updated.id,
+        `Editada ${updated.id} (${updated.proveedor}): C$ ${dual.montoNIO}`
+      ),
+      syncQueue: enqueueSync(state, 'payables', updated),
+    },
+  };
+}
+
+export function deleteManualPayable(
+  state: AppState,
+  cxpId: string,
+  adminOverride = false
+): ActionResult {
+  const existing = state.payables.find((p) => p.id === cxpId);
+  if (!existing) return { ok: false, error: 'Cuenta por pagar no encontrada.', state };
+  if (existing.origen !== 'Manual' && existing.compraId) {
+    return { ok: false, error: 'Solo se pueden eliminar aquí registros creados manualmente.', state };
+  }
+  const hasPayments = state.payablePayments.some((p) => p.cxpId === cxpId);
+  if (hasPayments) {
+    return { ok: false, error: 'Esta CxP ya tiene pagos registrados. Anula los pagos primero.', state };
+  }
+  const periodCheck = canWriteInPeriod(state, existing.fechaEmision, adminOverride);
+  if (!periodCheck.allowed) return { ok: false, error: periodCheck.reason, state };
+
+  return {
+    ok: true,
+    state: {
+      ...state,
+      payables: state.payables.filter((p) => p.id !== cxpId),
+      journalEntries: removeJournalForOrigin(state, 'CxP_Manual', cxpId),
+      auditLog: appendAudit(
+        state,
+        'Cuentas por Pagar',
+        'ELIMINAR_CXP_MANUAL',
+        cxpId,
+        `Eliminada ${cxpId} (${existing.proveedor}) por C$ ${existing.montoOriginalNIO}`
+      ),
+      syncQueue: enqueueSync(state, 'payables', { deletedId: cxpId }),
     },
   };
 }

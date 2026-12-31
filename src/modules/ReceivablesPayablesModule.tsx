@@ -1,11 +1,18 @@
-import React, { useState } from 'react';
-import { DollarSign, Eye, Trash2 } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { DollarSign, Edit2, Eye, Plus, Trash2 } from 'lucide-react';
 import { Modal } from '../components/ui/Modal';
+import { ensureAccountingAccounts } from '../store/accounting';
 import {
   cancelPayablePayment,
   cancelReceivablePayment,
+  deleteManualPayable,
+  deleteManualReceivable,
+  registerManualPayable,
+  registerManualReceivable,
   registerPayablePayment,
   registerReceivablePayment,
+  updateManualPayable,
+  updateManualReceivable,
 } from '../store/engine';
 import type { ActionResult } from '../store/engine';
 import type { AppState, CurrencyCode, Payable, Receivable } from '../types/domain';
@@ -29,10 +36,141 @@ export const ReceivablesPayablesModule: React.FC<Props> = ({ mode, state, applyA
   const [monto, setMonto] = useState(0);
   const [referencia, setReferencia] = useState('');
 
+  // Manual CxC / CxP modal state
+  const [manualModalOpen, setManualModalOpen] = useState(false);
+  const [editingManual, setEditingManual] = useState<Receivable | Payable | null>(null);
+  const [manualForm, setManualForm] = useState({
+    esSaldoInicial: true,
+    party: '',
+    concepto: '',
+    fechaEmision: new Date().toISOString().slice(0, 10),
+    fechaVencimiento: new Date(Date.now() + 15 * 86400000).toISOString().slice(0, 10),
+    moneda: 'NIO' as CurrencyCode,
+    tasaCambio: state.config.tasaCambio,
+    montoOriginal: 0,
+    cuentaContrapartidaId: 'ACC-3101',
+  });
+
   const { monedaBaseReportes: cur, tasaCambio: rate } = state.config;
+  const accountingAccounts = useMemo(() => ensureAccountingAccounts(state), [state]);
   const selectedAccount = state.accounts.find((a) => a.id === cuentaId);
   const usesDifferentCurrency = moneda !== 'NIO' || selectedAccount?.moneda === 'USD';
   const effectiveRate = tasaCambio > 0 ? tasaCambio : rate;
+
+  const contactSuggestions = useMemo(
+    () =>
+      (state.contacts || [])
+        .filter((c) =>
+          c.activo &&
+          (isCxC ? c.tipo === 'Cliente' || c.tipo === 'Ambos' : c.tipo === 'Proveedor' || c.tipo === 'Ambos')
+        )
+        .map((c) => c.nombre),
+    [state.contacts, isCxC]
+  );
+
+  const openNewManualModal = () => {
+    setEditingManual(null);
+    setManualForm({
+      esSaldoInicial: true,
+      party: '',
+      concepto: '',
+      fechaEmision: new Date().toISOString().slice(0, 10),
+      fechaVencimiento: new Date(Date.now() + 15 * 86400000).toISOString().slice(0, 10),
+      moneda: 'NIO',
+      tasaCambio: state.config.tasaCambio,
+      montoOriginal: 0,
+      cuentaContrapartidaId: 'ACC-3101',
+    });
+    setManualModalOpen(true);
+  };
+
+  const openEditManualModal = (item: Receivable | Payable) => {
+    setEditingManual(item);
+    const party = isCxC ? (item as Receivable).cliente : (item as Payable).proveedor;
+    setManualForm({
+      esSaldoInicial: item.esSaldoInicial ?? true,
+      party,
+      concepto: item.concepto || (isCxC ? (item as Receivable).ventaNumero : (item as Payable).compraNumero),
+      fechaEmision: item.fechaEmision.slice(0, 10),
+      fechaVencimiento: item.fechaVencimiento.slice(0, 10),
+      moneda: item.monedaOriginal || 'NIO',
+      tasaCambio: item.tasaCambio || state.config.tasaCambio,
+      montoOriginal: item.montoOriginalMoneda ?? item.montoOriginalNIO,
+      cuentaContrapartidaId: item.cuentaContrapartidaId || 'ACC-3101',
+    });
+    setManualModalOpen(true);
+  };
+
+  const handleSaveManual = (e: React.FormEvent) => {
+    e.preventDefault();
+    const fechaEmisionISO = new Date(`${manualForm.fechaEmision}T12:00:00`).toISOString();
+    const fechaVencISO = new Date(`${manualForm.fechaVencimiento}T12:00:00`).toISOString();
+    const manualRate = manualForm.tasaCambio > 0 ? manualForm.tasaCambio : rate;
+
+    if (isCxC) {
+      const ok = applyAction(
+        (prev) =>
+          editingManual
+            ? updateManualReceivable(prev, editingManual.id, {
+                cliente: manualForm.party,
+                concepto: manualForm.concepto,
+                fechaEmision: fechaEmisionISO,
+                fechaVencimiento: fechaVencISO,
+                moneda: manualForm.moneda,
+                tasaCambio: manualRate,
+                montoOriginal: manualForm.montoOriginal,
+                esSaldoInicial: manualForm.esSaldoInicial,
+                cuentaContrapartidaId: manualForm.cuentaContrapartidaId,
+              })
+            : registerManualReceivable(prev, {
+                cliente: manualForm.party,
+                concepto: manualForm.concepto,
+                fechaEmision: fechaEmisionISO,
+                fechaVencimiento: fechaVencISO,
+                moneda: manualForm.moneda,
+                tasaCambio: manualRate,
+                montoOriginal: manualForm.montoOriginal,
+                esSaldoInicial: manualForm.esSaldoInicial,
+                cuentaContrapartidaId: manualForm.cuentaContrapartidaId,
+              }),
+        editingManual
+          ? 'Cuenta por cobrar manual actualizada.'
+          : 'Cuenta por cobrar manual registrada y contabilizada.'
+      );
+      if (ok) setManualModalOpen(false);
+    } else {
+      const ok = applyAction(
+        (prev) =>
+          editingManual
+            ? updateManualPayable(prev, editingManual.id, {
+                proveedor: manualForm.party,
+                concepto: manualForm.concepto,
+                fechaEmision: fechaEmisionISO,
+                fechaVencimiento: fechaVencISO,
+                moneda: manualForm.moneda,
+                tasaCambio: manualRate,
+                montoOriginal: manualForm.montoOriginal,
+                esSaldoInicial: manualForm.esSaldoInicial,
+                cuentaContrapartidaId: manualForm.cuentaContrapartidaId,
+              })
+            : registerManualPayable(prev, {
+                proveedor: manualForm.party,
+                concepto: manualForm.concepto,
+                fechaEmision: fechaEmisionISO,
+                fechaVencimiento: fechaVencISO,
+                moneda: manualForm.moneda,
+                tasaCambio: manualRate,
+                montoOriginal: manualForm.montoOriginal,
+                esSaldoInicial: manualForm.esSaldoInicial,
+                cuentaContrapartidaId: manualForm.cuentaContrapartidaId,
+              }),
+        editingManual
+          ? 'Cuenta por pagar manual actualizada.'
+          : 'Cuenta por pagar manual registrada y contabilizada.'
+      );
+      if (ok) setManualModalOpen(false);
+    }
+  };
 
   const openPaymentModal = (item: Receivable | Payable) => {
     setMoneda('NIO');
@@ -83,15 +221,25 @@ export const ReceivablesPayablesModule: React.FC<Props> = ({ mode, state, applyA
 
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="text-base font-semibold text-slate-900">
-          {isCxC ? 'Cuentas por Cobrar (Clientes)' : 'Cuentas por Pagar (Proveedores)'}
-        </h2>
-        <p className="text-xs text-slate-500">
-          {isCxC
-            ? 'Control de créditos otorgados, vencimientos y abonos parciales o totales'
-            : 'Obligaciones pendientes con proveedores, vencimientos y pagos'}
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-base font-semibold text-slate-900">
+            {isCxC ? 'Cuentas por Cobrar (Clientes)' : 'Cuentas por Pagar (Proveedores)'}
+          </h2>
+          <p className="text-xs text-slate-500">
+            {isCxC
+              ? 'Control de créditos otorgados, saldos iniciales y abonos parciales o totales'
+              : 'Obligaciones pendientes con proveedores, saldos iniciales, préstamos y pagos'}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={openNewManualModal}
+          className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E3A8A] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#0F172A]"
+        >
+          <Plus className="h-4 w-4" />
+          {isCxC ? 'Nueva CxC / Saldo Inicial' : 'Nueva CxP / Saldo Inicial'}
+        </button>
       </div>
 
       <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
@@ -119,11 +267,24 @@ export const ReceivablesPayablesModule: React.FC<Props> = ({ mode, state, applyA
                 const party = isCxC
                   ? (item as Receivable).cliente
                   : (item as Payable).proveedor;
+                const isManual = isCxC
+                  ? item.origen === 'Manual' || !(item as Receivable).ventaId
+                  : item.origen === 'Manual' || !(item as Payable).compraId;
+                const hasItemPayments = isCxC
+                  ? state.receivablePayments.some((p) => p.cxcId === item.id)
+                  : state.payablePayments.some((p) => p.cxpId === item.id);
 
                 return (
                   <tr key={item.id} className="hover:bg-slate-50/70">
                     <td className="py-2.5 px-4 font-mono">
-                      <span className="font-semibold text-slate-900">{item.id}</span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-semibold text-slate-900">{item.id}</span>
+                        {isManual && (
+                          <span className="rounded bg-blue-50 px-1.5 py-0.5 font-sans text-[10px] font-semibold text-[#1E3A8A]">
+                            {item.esSaldoInicial ? 'Saldo Inicial' : 'Manual'}
+                          </span>
+                        )}
+                      </div>
                       <span className="block text-[10px] text-slate-400">Ref: {docRef}</span>
                     </td>
                     <td className="py-2.5 px-4 font-medium text-slate-900">{party}</td>
@@ -162,6 +323,40 @@ export const ReceivablesPayablesModule: React.FC<Props> = ({ mode, state, applyA
                         >
                           <Eye className="h-3 w-3" /> Ver
                         </button>
+                        {isManual && !hasItemPayments && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => openEditManualModal(item)}
+                              className="rounded-md border border-slate-200 p-1 text-slate-600 hover:bg-slate-100"
+                              title="Editar registro manual"
+                            >
+                              <Edit2 className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (
+                                  window.confirm(
+                                    `¿Eliminar ${item.id} (${party})? Se revertirá su asiento contable.`
+                                  )
+                                ) {
+                                  applyAction(
+                                    (prev) =>
+                                      isCxC
+                                        ? deleteManualReceivable(prev, item.id)
+                                        : deleteManualPayable(prev, item.id),
+                                    'Registro manual eliminado y contabilidad actualizada.'
+                                  );
+                                }
+                              }}
+                              className="rounded-md p-1 text-rose-500 hover:bg-rose-50"
+                              title="Eliminar registro manual"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </>
+                        )}
                         {item.estado !== 'Pagada' && (
                           <button
                             type="button"
@@ -507,6 +702,205 @@ export const ReceivablesPayablesModule: React.FC<Props> = ({ mode, state, applyA
             </div>
           );
         })()}
+      </Modal>
+
+      {/* Modal: Nueva / Editar CxC o CxP Manual */}
+      <Modal
+        open={manualModalOpen}
+        onClose={() => setManualModalOpen(false)}
+        title={
+          editingManual
+            ? `Editar ${isCxC ? 'CxC' : 'CxP'} Manual (${editingManual.id})`
+            : isCxC
+              ? 'Nueva Cuenta por Cobrar / Saldo Inicial'
+              : 'Nueva Cuenta por Pagar / Saldo Inicial'
+        }
+      >
+        <form onSubmit={handleSaveManual} className="space-y-3 text-xs">
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                setManualForm((f) => ({
+                  ...f,
+                  esSaldoInicial: true,
+                  cuentaContrapartidaId: 'ACC-3101',
+                }))
+              }
+              className={`rounded-lg border px-3 py-2 font-semibold text-left ${
+                manualForm.esSaldoInicial
+                  ? 'border-[#1E3A8A] bg-blue-50 text-[#1E3A8A]'
+                  : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              Saldo Inicial
+              <span className="block font-normal text-[10px] opacity-80">
+                Contra Capital y Aportes (3101)
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                setManualForm((f) => ({
+                  ...f,
+                  esSaldoInicial: false,
+                  cuentaContrapartidaId: isCxC ? 'ACC-4201' : 'ACC-6101',
+                }))
+              }
+              className={`rounded-lg border px-3 py-2 font-semibold text-left ${
+                !manualForm.esSaldoInicial
+                  ? 'border-[#1E3A8A] bg-blue-50 text-[#1E3A8A]'
+                  : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              Operación / Otro
+              <span className="block font-normal text-[10px] opacity-80">
+                Préstamo, servicio o gasto por pagar
+              </span>
+            </button>
+          </div>
+
+          <div>
+            <label className="block font-medium text-slate-700 mb-1">
+              {isCxC ? 'Cliente / Deudor' : 'Proveedor / Acreedor'}
+            </label>
+            <input
+              type="text"
+              required
+              list="cxc-cxp-contacts"
+              value={manualForm.party}
+              onChange={(e) => setManualForm((f) => ({ ...f, party: e.target.value }))}
+              placeholder={isCxC ? 'Nombre del cliente...' : 'Nombre del proveedor o banco...'}
+              className="w-full rounded-lg border border-slate-200 px-3 py-2"
+            />
+            <datalist id="cxc-cxp-contacts">
+              {contactSuggestions.map((name) => (
+                <option key={name} value={name} />
+              ))}
+            </datalist>
+          </div>
+
+          <div>
+            <label className="block font-medium text-slate-700 mb-1">
+              Concepto / Referencia de Documento
+            </label>
+            <input
+              type="text"
+              required
+              value={manualForm.concepto}
+              onChange={(e) => setManualForm((f) => ({ ...f, concepto: e.target.value }))}
+              placeholder="Ej. Saldo inicial Fact. 014, Préstamo equipo..."
+              className="w-full rounded-lg border border-slate-200 px-3 py-2"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block font-medium text-slate-700 mb-1">Fecha Emisión</label>
+              <input
+                type="date"
+                required
+                value={manualForm.fechaEmision}
+                onChange={(e) => setManualForm((f) => ({ ...f, fechaEmision: e.target.value }))}
+                className="w-full rounded-lg border border-slate-200 px-3 py-2"
+              />
+            </div>
+            <div>
+              <label className="block font-medium text-slate-700 mb-1">Fecha Vencimiento</label>
+              <input
+                type="date"
+                required
+                value={manualForm.fechaVencimiento}
+                onChange={(e) => setManualForm((f) => ({ ...f, fechaVencimiento: e.target.value }))}
+                className="w-full rounded-lg border border-slate-200 px-3 py-2"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            <div>
+              <label className="block font-medium text-slate-700 mb-1">Moneda</label>
+              <select
+                value={manualForm.moneda}
+                onChange={(e) =>
+                  setManualForm((f) => ({ ...f, moneda: e.target.value as CurrencyCode }))
+                }
+                className="w-full rounded-lg border border-slate-200 px-3 py-2 bg-white"
+              >
+                <option value="NIO">Córdoba (C$)</option>
+                <option value="USD">Dólar ($)</option>
+              </select>
+            </div>
+            <div>
+              <label className="block font-medium text-slate-700 mb-1">
+                Monto ({manualForm.moneda === 'NIO' ? 'C$' : '$'})
+              </label>
+              <input
+                type="number"
+                step="0.01"
+                min={0.01}
+                required
+                value={manualForm.montoOriginal || ''}
+                onChange={(e) =>
+                  setManualForm((f) => ({ ...f, montoOriginal: Number(e.target.value) || 0 }))
+                }
+                className="w-full rounded-lg border border-slate-200 px-3 py-2"
+              />
+            </div>
+            {manualForm.moneda === 'USD' && (
+              <div>
+                <label className="block font-medium text-slate-700 mb-1">Tipo de Cambio</label>
+                <input
+                  type="number"
+                  step="0.0001"
+                  min={1}
+                  value={manualForm.tasaCambio}
+                  onChange={(e) =>
+                    setManualForm((f) => ({ ...f, tasaCambio: Number(e.target.value) || rate }))
+                  }
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2"
+                />
+              </div>
+            )}
+          </div>
+
+          <div>
+            <label className="block font-medium text-slate-700 mb-1">
+              Cuenta Contable Contrapartida
+            </label>
+            <select
+              value={manualForm.cuentaContrapartidaId}
+              onChange={(e) =>
+                setManualForm((f) => ({ ...f, cuentaContrapartidaId: e.target.value }))
+              }
+              className="w-full rounded-lg border border-slate-200 px-3 py-2 bg-white"
+            >
+              {accountingAccounts
+                .filter((a) => a.activo && a.codigo !== (isCxC ? '1102' : '2101'))
+                .map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.codigo} · {a.nombre} ({a.tipo})
+                  </option>
+                ))}
+            </select>
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setManualModalOpen(false)}
+              className="rounded-lg border border-slate-200 px-4 py-2"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              className="rounded-lg bg-[#1E3A8A] px-4 py-2 font-semibold text-white"
+            >
+              {editingManual ? 'Guardar Cambios' : 'Registrar'}
+            </button>
+          </div>
+        </form>
       </Modal>
     </div>
   );

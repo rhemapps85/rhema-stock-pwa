@@ -19,7 +19,9 @@ export const DEFAULT_ACCOUNTING_ACCOUNTS: AccountingAccount[] = [
   { id: 'ACC-1101', codigo: '1101', nombre: 'Caja y Bancos', tipo: 'Activo', naturaleza: 'Deudora', sistema: true, activo: true },
   { id: 'ACC-1102', codigo: '1102', nombre: 'Cuentas por Cobrar (Clientes)', tipo: 'Activo', naturaleza: 'Deudora', sistema: true, activo: true },
   { id: 'ACC-1103', codigo: '1103', nombre: 'Inventario de Mercadería', tipo: 'Activo', naturaleza: 'Deudora', sistema: true, activo: true },
+  { id: 'ACC-1201', codigo: '1201', nombre: 'Mobiliario y Equipo', tipo: 'Activo', naturaleza: 'Deudora', sistema: true, activo: true },
   { id: 'ACC-2101', codigo: '2101', nombre: 'Cuentas por Pagar (Proveedores)', tipo: 'Pasivo', naturaleza: 'Acreedora', sistema: true, activo: true },
+  { id: 'ACC-2201', codigo: '2201', nombre: 'Préstamos por Pagar', tipo: 'Pasivo', naturaleza: 'Acreedora', sistema: true, activo: true },
   { id: 'ACC-3101', codigo: '3101', nombre: 'Capital y Aportes', tipo: 'Patrimonio', naturaleza: 'Acreedora', sistema: true, activo: true },
   { id: 'ACC-3201', codigo: '3201', nombre: 'Resultados Acumulados', tipo: 'Patrimonio', naturaleza: 'Acreedora', sistema: true, activo: true },
   { id: 'ACC-4101', codigo: '4101', nombre: 'Ingresos por Ventas', tipo: 'Ingreso', naturaleza: 'Acreedora', sistema: true, activo: true },
@@ -322,6 +324,80 @@ export function buildInventoryAdjustmentJournalEntry(
   });
 }
 
+export function buildManualReceivableJournalEntry(
+  accounts: AccountingAccount[],
+  rec: Receivable,
+  numero: string
+): JournalEntry | null {
+  const monto = round2(rec.montoOriginalNIO);
+  if (monto <= 0) return null;
+  const contraAcc =
+    accounts.find((a) => a.id === rec.cuentaContrapartidaId) ||
+    resolveAccount(accounts, '3101');
+  const descConcept = rec.concepto || rec.ventaNumero || 'Saldo Inicial CxC';
+
+  const lineas: JournalLine[] = [
+    makeLine(accounts, '1102', monto, 0, `${rec.cliente} · ${descConcept}`),
+    {
+      id: generateId('JLN'),
+      cuentaContableId: contraAcc.id,
+      cuentaCodigo: contraAcc.codigo,
+      cuentaNombre: contraAcc.nombre,
+      debeNIO: 0,
+      haberNIO: monto,
+      nota: rec.esSaldoInicial ? 'Saldo inicial CxC' : descConcept,
+    },
+  ];
+
+  return finalizeEntry({
+    numero,
+    fecha: rec.fechaEmision,
+    descripcion: `${rec.esSaldoInicial ? 'Saldo Inicial CxC' : 'CxC Manual'} ${rec.id} · ${rec.cliente}`,
+    origenTipo: 'CxC_Manual',
+    origenId: rec.id,
+    tasaCambio: rec.tasaCambio,
+    lineas,
+    usuario: 'Sistema',
+  });
+}
+
+export function buildManualPayableJournalEntry(
+  accounts: AccountingAccount[],
+  pay: Payable,
+  numero: string
+): JournalEntry | null {
+  const monto = round2(pay.montoOriginalNIO);
+  if (monto <= 0) return null;
+  const contraAcc =
+    accounts.find((a) => a.id === pay.cuentaContrapartidaId) ||
+    resolveAccount(accounts, '3101');
+  const descConcept = pay.concepto || pay.compraNumero || 'Saldo Inicial CxP';
+
+  const lineas: JournalLine[] = [
+    {
+      id: generateId('JLN'),
+      cuentaContableId: contraAcc.id,
+      cuentaCodigo: contraAcc.codigo,
+      cuentaNombre: contraAcc.nombre,
+      debeNIO: monto,
+      haberNIO: 0,
+      nota: pay.esSaldoInicial ? 'Saldo inicial CxP' : descConcept,
+    },
+    makeLine(accounts, '2101', 0, monto, `${pay.proveedor} · ${descConcept}`),
+  ];
+
+  return finalizeEntry({
+    numero,
+    fecha: pay.fechaEmision,
+    descripcion: `${pay.esSaldoInicial ? 'Saldo Inicial CxP' : 'CxP Manual'} ${pay.id} · ${pay.proveedor}`,
+    origenTipo: 'CxP_Manual',
+    origenId: pay.id,
+    tasaCambio: pay.tasaCambio,
+    lineas,
+    usuario: 'Sistema',
+  });
+}
+
 export function upsertJournalForOrigin(
   state: AppState,
   entry: JournalEntry | null
@@ -371,6 +447,18 @@ export function rebuildAllJournalEntries(state: AppState): JournalEntry[] {
   for (const p of state.purchases) {
     const e = buildPurchaseJournalEntry(accounts, p, nextNum());
     if (e) rawEntries.push(e);
+  }
+  for (const r of state.receivables) {
+    if (r.origen === 'Manual' || !r.ventaId) {
+      const e = buildManualReceivableJournalEntry(accounts, r, nextNum());
+      if (e) rawEntries.push(e);
+    }
+  }
+  for (const p of state.payables) {
+    if (p.origen === 'Manual' || !p.compraId) {
+      const e = buildManualPayableJournalEntry(accounts, p, nextNum());
+      if (e) rawEntries.push(e);
+    }
   }
   for (const rp of state.receivablePayments) {
     const rec = state.receivables.find((r) => r.id === rp.cxcId);
