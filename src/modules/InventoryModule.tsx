@@ -129,6 +129,38 @@ export const InventoryModule: React.FC<Props> = ({ state, applyAction }) => {
     return Array.from(map.entries());
   }, [filteredProducts]);
 
+  const generalSummary = useMemo(() => {
+    let totalUnits = 0;
+    let totalCostNIO = 0;
+    let totalSaleNIO = 0;
+    for (const p of state.products) {
+      totalUnits += p.stockActual;
+      totalCostNIO += p.stockActual * p.costoUnitarioNIO;
+      totalSaleNIO += p.stockActual * p.precioVentaNIO;
+    }
+    return {
+      totalItems: state.products.length,
+      activeItems: state.products.filter((p) => p.activo).length,
+      totalUnits: round2(totalUnits),
+      totalCostNIO: round2(totalCostNIO),
+      totalSaleNIO: round2(totalSaleNIO),
+    };
+  }, [state.products]);
+
+  const filteredSummary = useMemo(() => {
+    let totalUnits = 0;
+    let totalCostNIO = 0;
+    for (const p of filteredProducts) {
+      totalUnits += p.stockActual;
+      totalCostNIO += p.stockActual * p.costoUnitarioNIO;
+    }
+    return {
+      totalItems: filteredProducts.length,
+      totalUnits: round2(totalUnits),
+      totalCostNIO: round2(totalCostNIO),
+    };
+  }, [filteredProducts]);
+
   const filteredMovements = useMemo(() => {
     const q = kardexSearch.trim().toLowerCase();
     return state.movements.filter((m) => {
@@ -378,6 +410,42 @@ export const InventoryModule: React.FC<Props> = ({ state, applyAction }) => {
       {/* TAB 1: PRODUCTOS */}
       {subTab === 'productos' && (
         <div className="space-y-4">
+          {/* Resumen General de Inventario (Comprobable con Contabilidad 1103) */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="rounded-xl border border-slate-200 bg-white p-3.5">
+              <p className="text-[11px] font-medium text-slate-500">Ítems en Catálogo (General)</p>
+              <p className="mt-1 text-lg font-bold text-slate-900">
+                {generalSummary.totalItems} ítem(s)
+              </p>
+              <p className="text-[11px] text-slate-500">
+                {generalSummary.activeItems} activos · {formatNumber(generalSummary.totalUnits)} uds. en stock
+                {filteredSummary.totalItems !== generalSummary.totalItems &&
+                  ` · Mostrando ${filteredSummary.totalItems}`}
+              </p>
+            </div>
+            <div className="rounded-xl border border-blue-200 bg-blue-50/40 p-3.5">
+              <p className="text-[11px] font-medium text-[#1E3A8A]">Costo Total de Inventario (CPP)</p>
+              <p className="mt-1 text-lg font-bold text-[#1E3A8A]">
+                {formatMoney(generalSummary.totalCostNIO, cur, rate)}
+              </p>
+              <p className="text-[11px] text-slate-600">
+                Comprobable con cuenta 1103
+                {filteredSummary.totalItems !== generalSummary.totalItems &&
+                  ` · Filtrado: ${formatMoney(filteredSummary.totalCostNIO, cur, rate)}`}
+              </p>
+            </div>
+            <div className="rounded-xl border border-slate-200 bg-white p-3.5">
+              <p className="text-[11px] font-medium text-slate-500">Valor Potencial de Venta</p>
+              <p className="mt-1 text-lg font-bold text-emerald-700">
+                {formatMoney(generalSummary.totalSaleNIO, cur, rate)}
+              </p>
+              <p className="text-[11px] text-slate-500">
+                Margen bruto potencial:{' '}
+                {formatMoney(round2(generalSummary.totalSaleNIO - generalSummary.totalCostNIO), cur, rate)}
+              </p>
+            </div>
+          </div>
+
           {/* Chained Filters */}
           <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white p-3.5">
             <div className="relative flex-1 min-w-[200px]">
@@ -438,6 +506,7 @@ export const InventoryModule: React.FC<Props> = ({ state, applyAction }) => {
                       <th className="py-3 px-4 font-semibold text-right">Costo</th>
                       <th className="py-3 px-4 font-semibold text-right">Precio Venta</th>
                       <th className="py-3 px-4 font-semibold text-right">Stock / Disp.</th>
+                      <th className="py-3 px-4 font-semibold text-right">Costo Total</th>
                       <th className="py-3 px-4 font-semibold text-center">Estado</th>
                       <th className="py-3 px-4 font-semibold text-right">Acciones</th>
                     </tr>
@@ -447,6 +516,7 @@ export const InventoryModule: React.FC<Props> = ({ state, applyAction }) => {
                       const cat = catMap.get(p.categoriaId);
                       const status = getStockStatus(p);
                       const avail = getAvailableStock(p);
+                      const totalItemCost = round2(p.stockActual * p.costoUnitarioNIO);
                       return (
                         <tr key={p.id} className="hover:bg-slate-50/70">
                           <td className="py-2.5 px-4 font-mono text-[11px] text-slate-600">
@@ -498,6 +568,9 @@ export const InventoryModule: React.FC<Props> = ({ state, applyAction }) => {
                               </span>
                             )}
                           </td>
+                          <td className="py-2.5 px-4 text-right font-semibold text-[#1E3A8A]">
+                            {formatMoney(totalItemCost, cur, rate)}
+                          </td>
                           <td className="py-2.5 px-4 text-center">
                             <span
                               className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold ${
@@ -539,12 +612,28 @@ export const InventoryModule: React.FC<Props> = ({ state, applyAction }) => {
                     })}
                     {filteredProducts.length === 0 && (
                       <tr>
-                        <td colSpan={8} className="py-10 text-center text-xs text-slate-400">
+                        <td colSpan={9} className="py-10 text-center text-xs text-slate-400">
                           No hay productos que coincidan con los filtros.
                         </td>
                       </tr>
                     )}
                   </tbody>
+                  {filteredProducts.length > 0 && (
+                    <tfoot>
+                      <tr className="border-t-2 border-slate-200 bg-slate-50 font-bold text-slate-900">
+                        <td colSpan={5} className="py-3 px-4 text-right">
+                          Total ({filteredSummary.totalItems} ítem(s)):
+                        </td>
+                        <td className="py-3 px-4 text-right">
+                          {formatNumber(filteredSummary.totalUnits)}
+                        </td>
+                        <td className="py-3 px-4 text-right text-[#1E3A8A]">
+                          {formatMoney(filteredSummary.totalCostNIO, cur, rate)}
+                        </td>
+                        <td colSpan={2} />
+                      </tr>
+                    </tfoot>
+                  )}
                 </table>
               </div>
             </div>
