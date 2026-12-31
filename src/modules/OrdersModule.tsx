@@ -12,7 +12,7 @@ import {
 } from '../store/engine';
 import type { ActionResult } from '../store/engine';
 import type { AppState, CurrencyCode, Order, OrderStatus, PaymentMethod } from '../types/domain';
-import { formatDateNI, formatDateTimeNI, formatMoney } from '../utils/formatters';
+import { formatDateNI, formatDateTimeNI, formatMoney, round2 } from '../utils/formatters';
 
 interface Props {
   state: AppState;
@@ -32,6 +32,7 @@ export const OrdersModule: React.FC<Props> = ({ state, applyAction }) => {
   const [editingOrder, setEditingOrder] = useState<Order | null>(null);
   const [viewingOrder, setViewingOrder] = useState<Order | null>(null);
   const [convertOrder, setConvertOrder] = useState<Order | null>(null);
+  const [convertDescuentoNIO, setConvertDescuentoNIO] = useState<number>(0);
   const [newClientOpen, setNewClientOpen] = useState(false);
   const [newClientForm, setNewClientForm] = useState({ nombre: '', telefono: '', direccion: '' });
   const [metodoPago, setMetodoPago] = useState<PaymentMethod>('Efectivo');
@@ -54,6 +55,10 @@ export const OrdersModule: React.FC<Props> = ({ state, applyAction }) => {
   const usesDifferentCurrency =
     moneda !== 'NIO' || (metodoPago !== 'Crédito' && selectedAccount?.moneda === 'USD');
   const effectiveRate = tasaCambio > 0 ? tasaCambio : rate;
+  const convertSubtotalNIO = convertOrder
+    ? round2(convertOrder.lineas.reduce((acc, l) => acc + l.subtotalNIO, 0))
+    : 0;
+  const convertTotalNIO = Math.max(0, round2(convertSubtotalNIO - (convertDescuentoNIO || 0)));
 
   const clientOptions = useMemo(() => {
     return (state.contacts || [])
@@ -166,7 +171,7 @@ export const OrdersModule: React.FC<Props> = ({ state, applyAction }) => {
           cuentaId: metodoPago === 'Crédito' ? undefined : cuentaId,
           moneda,
           tasaCambio: effectiveRate,
-          descuentoNIO: convertOrder.descuentoNIO,
+          descuentoNIO: Math.max(0, round2(convertDescuentoNIO || 0)),
           pedidoOrigenId: convertOrder.id,
           lineas: convertOrder.lineas.map((l) => ({
             productoId: l.productoId,
@@ -268,7 +273,11 @@ export const OrdersModule: React.FC<Props> = ({ state, applyAction }) => {
                           {o.estado !== 'Cancelado' && (
                             <button
                               type="button"
-                              onClick={() => setConvertOrder(o)}
+                              onClick={() => {
+                                setConvertOrder(o);
+                                setConvertDescuentoNIO(o.descuentoNIO || 0);
+                                setTasaCambio(rate);
+                              }}
                               className="inline-flex items-center gap-1 rounded-md bg-[#1E3A8A] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#0F172A]"
                             >
                               <ArrowRightCircle className="h-3.5 w-3.5" /> Facturar
@@ -447,7 +456,7 @@ export const OrdersModule: React.FC<Props> = ({ state, applyAction }) => {
         onClose={() => setConvertOrder(null)}
         title={`Convertir Pedido ${convertOrder?.numero || ''} a Venta`}
         subtitle={`Cliente: ${convertOrder?.cliente || ''} · Total: ${
-          convertOrder ? formatMoney(convertOrder.totalNIO, cur, rate) : ''
+          convertOrder ? formatMoney(convertTotalNIO, cur, effectiveRate) : ''
         }`}
         maxWidth="max-w-md"
       >
@@ -495,6 +504,36 @@ export const OrdersModule: React.FC<Props> = ({ state, applyAction }) => {
               </select>
             </div>
           )}
+          <div>
+            <label className="block font-medium text-slate-700 mb-1">Descuento (C$)</label>
+            <input
+              type="number"
+              min="0"
+              max={convertSubtotalNIO}
+              step="0.01"
+              value={convertDescuentoNIO}
+              onChange={(e) => setConvertDescuentoNIO(Math.max(0, Number(e.target.value) || 0))}
+              className="w-full rounded-lg border border-slate-200 px-3 py-2 font-mono"
+            />
+          </div>
+          {convertOrder && (
+            <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 space-y-1">
+              <div className="flex justify-between text-slate-600">
+                <span>Subtotal pedido:</span>
+                <span>{formatMoney(convertSubtotalNIO, cur, effectiveRate)}</span>
+              </div>
+              {convertDescuentoNIO > 0 && (
+                <div className="flex justify-between text-rose-600">
+                  <span>Descuento:</span>
+                  <span>-{formatMoney(convertDescuentoNIO, cur, effectiveRate)}</span>
+                </div>
+              )}
+              <div className="flex justify-between font-bold text-slate-900 border-t border-slate-200 pt-1">
+                <span>Total a facturar:</span>
+                <span>{formatMoney(convertTotalNIO, cur, effectiveRate)}</span>
+              </div>
+            </div>
+          )}
           {usesDifferentCurrency && convertOrder && (
             <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-2.5 space-y-1">
               <div className="flex items-center justify-between">
@@ -502,7 +541,7 @@ export const OrdersModule: React.FC<Props> = ({ state, applyAction }) => {
                   T.C. pactado (C$ por $1)
                 </label>
                 <span className="text-[10px] text-amber-700">
-                  Equiv: {formatMoney(convertOrder.totalNIO, 'USD', effectiveRate)}
+                  Equiv: {formatMoney(convertTotalNIO, 'USD', effectiveRate)}
                 </span>
               </div>
               <input
