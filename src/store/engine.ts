@@ -723,6 +723,7 @@ export function registerSale(
     descuentoNIO: number;
     deliveryNIO?: number;
     deliveryDireccion?: string;
+    deliveryCuentaId?: string;
     fechaVencimiento?: string;
     pedidoOrigenId?: string;
     notas?: string;
@@ -842,6 +843,7 @@ export function registerSale(
     descuentoNIO,
     deliveryNIO: deliveryNIO > 0 ? deliveryNIO : undefined,
     deliveryDireccion,
+    deliveryCuentaId: deliveryNIO > 0 && input.metodoPago !== 'Crédito' ? (input.deliveryCuentaId || input.cuentaId) : undefined,
     totalNIO: dual.montoNIO,
     totalUSD: dual.montoUSD,
     costoTotalNIO,
@@ -874,29 +876,65 @@ export function registerSale(
   } else if (input.cuentaId) {
     const acc = accounts.find((a) => a.id === input.cuentaId);
     if (!acc) return { ok: false, error: 'Cuenta de destino inválida.', state };
-    const addAmount = acc.moneda === 'NIO' ? dual.montoNIO : dual.montoUSD;
-    accounts = accounts.map((a) =>
-      a.id === acc.id ? { ...a, saldoActual: round2(a.saldoActual + addAmount) } : a
-    );
 
-    const flow: CashFlowEntry = {
-      id: generateNextDocNumber('FLJ', cashFlow.map((c) => c.id)),
-      fecha: input.fecha,
-      tipo: 'INGRESO',
-      naturaleza: 'INGRESO_OPERATIVO',
-      rubro: 'Ventas Contado',
-      descripcion: `Venta ${numero} - ${sale.cliente}`,
-      cuentaDestinoId: acc.id,
-      monedaOriginal: 'NIO',
-      montoOriginal: dual.montoNIO,
-      tasaCambio: rate,
-      montoNIO: dual.montoNIO,
-      montoUSD: dual.montoUSD,
-      referenciaTipo: 'Venta',
-      referenciaId: saleId,
-      usuario: state.config.usuarioActual,
-    };
-    cashFlow = [flow, ...cashFlow];
+    const productsNetNIO = round2(subtotalNIO - descuentoNIO);
+    if (productsNetNIO > 0 || deliveryNIO <= 0) {
+      const dualProducts = convertCurrency(productsNetNIO, 'NIO', rate);
+      const addAmount = acc.moneda === 'NIO' ? dualProducts.montoNIO : dualProducts.montoUSD;
+      accounts = accounts.map((a) =>
+        a.id === acc.id ? { ...a, saldoActual: round2(a.saldoActual + addAmount) } : a
+      );
+
+      const flow: CashFlowEntry = {
+        id: generateNextDocNumber('FLJ', cashFlow.map((c) => c.id)),
+        fecha: input.fecha,
+        tipo: 'INGRESO',
+        naturaleza: 'INGRESO_OPERATIVO',
+        rubro: 'Ventas Contado',
+        descripcion: `Venta ${numero} - ${sale.cliente}`,
+        cuentaDestinoId: acc.id,
+        monedaOriginal: 'NIO',
+        montoOriginal: dualProducts.montoNIO,
+        tasaCambio: rate,
+        montoNIO: dualProducts.montoNIO,
+        montoUSD: dualProducts.montoUSD,
+        referenciaTipo: 'Venta',
+        referenciaId: saleId,
+        usuario: state.config.usuarioActual,
+      };
+      cashFlow = [flow, ...cashFlow];
+    }
+
+    if (deliveryNIO > 0) {
+      const delAccId = input.deliveryCuentaId || input.cuentaId;
+      const delAcc = accounts.find((a) => a.id === delAccId);
+      if (!delAcc) return { ok: false, error: 'Cuenta destino de delivery inválida.', state };
+      const dualDelivery = convertCurrency(deliveryNIO, 'NIO', rate);
+      const addDelAmount =
+        delAcc.moneda === 'NIO' ? dualDelivery.montoNIO : dualDelivery.montoUSD;
+      accounts = accounts.map((a) =>
+        a.id === delAcc.id ? { ...a, saldoActual: round2(a.saldoActual + addDelAmount) } : a
+      );
+
+      const deliveryFlow: CashFlowEntry = {
+        id: generateNextDocNumber('FLJ', cashFlow.map((c) => c.id)),
+        fecha: input.fecha,
+        tipo: 'INGRESO',
+        naturaleza: 'INGRESO_OPERATIVO',
+        rubro: 'Ingresos por Delivery',
+        descripcion: `Delivery Venta ${numero} - ${sale.cliente}${deliveryDireccion ? ` (${deliveryDireccion})` : ''}`,
+        cuentaDestinoId: delAcc.id,
+        monedaOriginal: 'NIO',
+        montoOriginal: dualDelivery.montoNIO,
+        tasaCambio: rate,
+        montoNIO: dualDelivery.montoNIO,
+        montoUSD: dualDelivery.montoUSD,
+        referenciaTipo: 'Venta',
+        referenciaId: saleId,
+        usuario: state.config.usuarioActual,
+      };
+      cashFlow = [deliveryFlow, ...cashFlow];
+    }
   }
 
   let orders = state.orders;
@@ -1808,7 +1846,20 @@ function reverseSaleImpact(
   }
 
   let accounts = state.accounts;
-  if (oldSale.metodoPago !== 'Crédito' && oldSale.cuentaId) {
+  const linkedFlows = state.cashFlow.filter(
+    (c) => c.referenciaTipo === 'Venta' && c.referenciaId === oldSale.id
+  );
+  if (linkedFlows.length > 0) {
+    for (const fl of linkedFlows) {
+      if (!fl.cuentaDestinoId) continue;
+      const acc = accounts.find((a) => a.id === fl.cuentaDestinoId);
+      if (!acc) continue;
+      const revertAmount = acc.moneda === 'NIO' ? fl.montoNIO : fl.montoUSD;
+      accounts = accounts.map((a) =>
+        a.id === acc.id ? { ...a, saldoActual: round2(a.saldoActual - revertAmount) } : a
+      );
+    }
+  } else if (oldSale.metodoPago !== 'Crédito' && oldSale.cuentaId) {
     const acc = accounts.find((a) => a.id === oldSale.cuentaId);
     if (acc) {
       const revertAmount = acc.moneda === 'NIO' ? oldSale.totalNIO : oldSale.totalUSD;
@@ -1874,6 +1925,7 @@ export function updateSale(
     descuentoNIO: number;
     deliveryNIO?: number;
     deliveryDireccion?: string;
+    deliveryCuentaId?: string;
     fechaVencimiento?: string;
     notas?: string;
     allowNegativeStockOverride?: boolean;

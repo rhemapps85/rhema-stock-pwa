@@ -181,6 +181,7 @@ export interface Sale {
   descuentoNIO: number;
   deliveryNIO?: number;
   deliveryDireccion?: string;
+  deliveryCuentaId?: string;
   totalNIO: number;
   totalUSD: number;
   costoTotalNIO: number;

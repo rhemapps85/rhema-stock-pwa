@@ -50,6 +50,7 @@ export const SalesPosModule: React.FC<Props> = ({
   const [hasDelivery, setHasDelivery] = useState(false);
   const [deliveryNIO, setDeliveryNIO] = useState(0);
   const [deliveryDireccion, setDeliveryDireccion] = useState('');
+  const [deliveryCuentaId, setDeliveryCuentaId] = useState('');
   const [fechaVencimiento, setFechaVencimiento] = useState(() => {
     const d = new Date();
     d.setDate(d.getDate() + 15);
@@ -115,6 +116,7 @@ export const SalesPosModule: React.FC<Props> = ({
     setHasDelivery(false);
     setDeliveryNIO(0);
     setDeliveryDireccion('');
+    setDeliveryCuentaId('');
     setCliente('Consumidor Final');
     setTasaCambio(state.config.tasaCambio);
     setAllowNegativeOverride(false);
@@ -133,6 +135,7 @@ export const SalesPosModule: React.FC<Props> = ({
     setHasDelivery(hasDel);
     setDeliveryNIO(s.deliveryNIO || 0);
     setDeliveryDireccion(s.deliveryDireccion || '');
+    setDeliveryCuentaId(s.deliveryCuentaId || '');
     setCart(
       s.lineas.map((l) => ({
         productoId: l.productoId,
@@ -163,6 +166,8 @@ export const SalesPosModule: React.FC<Props> = ({
       descuentoNIO,
       deliveryNIO: appliedDelivery,
       deliveryDireccion: hasDelivery ? deliveryDireccion : undefined,
+      deliveryCuentaId:
+        hasDelivery && metodoPago !== 'Crédito' ? deliveryCuentaId || cuentaId : undefined,
       fechaVencimiento: metodoPago === 'Crédito' ? fechaVencimiento : undefined,
       allowNegativeStockOverride: allowNegativeOverride,
       lineas: cart.map((c) => ({
@@ -560,6 +565,27 @@ export const SalesPosModule: React.FC<Props> = ({
                         className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"
                       />
                     </div>
+                    {metodoPago !== 'Crédito' && (
+                      <div className="sm:col-span-2">
+                        <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                          Cuenta destino Delivery (se registra aparte como Ingresos por Delivery)
+                        </label>
+                        <select
+                          value={deliveryCuentaId}
+                          onChange={(e) => setDeliveryCuentaId(e.target.value)}
+                          className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"
+                        >
+                          <option value="">Misma cuenta de la venta</option>
+                          {state.accounts
+                            .filter((a) => a.activo)
+                            .map((a) => (
+                              <option key={a.id} value={a.id}>
+                                {a.nombre} ({a.moneda})
+                              </option>
+                            ))}
+                        </select>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
