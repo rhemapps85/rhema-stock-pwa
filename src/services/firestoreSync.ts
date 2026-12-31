@@ -32,6 +32,8 @@ export const FIRESTORE_COLLECTIONS = [
   'cashFlow',
   'monthlyCloses',
   'auditLog',
+  'accountingAccounts',
+  'journalEntries',
 ] as const;
 
 export type FirestoreCollectionKey = (typeof FIRESTORE_COLLECTIONS)[number];

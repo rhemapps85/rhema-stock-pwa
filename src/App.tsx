@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
+  BookOpen,
   Boxes,
   ClipboardList,
   Cloud,
@@ -23,6 +24,7 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
+import { AccountingModule } from './modules/AccountingModule';
 import { CashFlowModule } from './modules/CashFlowModule';
 import { ContactsModule } from './modules/ContactsModule';
 import { DashboardModule } from './modules/DashboardModule';
@@ -60,6 +62,7 @@ const NAV_ITEMS = [
   { id: 'cashflow', label: 'Caja, Gastos e Ingresos', icon: Wallet },
   { id: 'cxc', label: 'Cuentas por Cobrar', icon: CreditCard },
   { id: 'cxp', label: 'Cuentas por Pagar', icon: Receipt },
+  { id: 'accounting', label: 'Contabilidad', icon: BookOpen },
   { id: 'parametrization', label: 'Parametrización', icon: Sliders },
   { id: 'settings', label: 'Configuración y Auditoría', icon: Settings },
 ];
@@ -459,6 +462,9 @@ export function App() {
           )}
           {activeTab === 'cxp' && (
             <ReceivablesPayablesModule mode="cxp" state={state} applyAction={applyAction} />
+          )}
+          {activeTab === 'accounting' && (
+            <AccountingModule state={state} applyAction={applyAction} />
           )}
           {activeTab === 'parametrization' && (
             <ParametrizationModule

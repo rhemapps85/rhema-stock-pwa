@@ -1,5 +1,6 @@
 import type {
   AccountFund,
+  AccountingAccount,
   AppState,
   AuditLogEntry,
   CashFlowEntry,
@@ -7,6 +8,8 @@ import type {
   Contact,
   CurrencyCode,
   InventoryMovement,
+  JournalEntry,
+  JournalLine,
   MonthlyClose,
   Order,
   OrderStatus,
@@ -28,6 +31,19 @@ import {
   getPeriodKey,
   round2,
 } from '../utils/formatters';
+import {
+  buildInventoryAdjustmentJournalEntry,
+  buildManualCashFlowJournalEntry,
+  buildPayablePaymentJournalEntry,
+  buildPurchaseJournalEntry,
+  buildReceivablePaymentJournalEntry,
+  buildSaleJournalEntry,
+  ensureAccountingAccounts,
+  nextJournalNumber,
+  rebuildAllJournalEntries,
+  removeJournalForOrigin,
+  upsertJournalForOrigin,
+} from './accounting';
 
 export interface ActionResult {
   ok: boolean;
@@ -310,10 +326,20 @@ export function adjustStock(
     notas: params.notas,
   };
 
+  const accountingAccounts = ensureAccountingAccounts(state);
+  const adjEntry = buildInventoryAdjustmentJournalEntry(
+    accountingAccounts,
+    movement,
+    state.config.tasaCambio,
+    nextJournalNumber(state)
+  );
+
   const nextState: AppState = {
     ...state,
     products: state.products.map((p) => (p.id === prod.id ? { ...p, stockActual: newStock } : p)),
     movements: [movement, ...state.movements],
+    accountingAccounts,
+    journalEntries: upsertJournalForOrigin(state, adjEntry),
     auditLog: appendAudit(
       state,
       'Kardex',
@@ -509,6 +535,13 @@ export function registerPurchase(
     cashFlow = [flow, ...cashFlow];
   }
 
+  const accountingAccounts = ensureAccountingAccounts(state);
+  const purchaseEntry = buildPurchaseJournalEntry(
+    accountingAccounts,
+    purchase,
+    nextJournalNumber(state)
+  );
+
   const nextState: AppState = {
     ...state,
     products: updatedProducts,
@@ -517,6 +550,8 @@ export function registerPurchase(
     accounts,
     cashFlow,
     payables,
+    accountingAccounts,
+    journalEntries: upsertJournalForOrigin(state, purchaseEntry),
     auditLog: appendAudit(
       state,
       'Compras',
@@ -605,6 +640,7 @@ function reversePurchaseImpact(
     ),
     payables: state.payables.filter((p) => p.compraId !== oldPurchase.id),
     purchases: state.purchases.filter((p) => p.id !== oldPurchase.id),
+    journalEntries: removeJournalForOrigin(state, 'Compra', oldPurchase.id),
   };
 
   return { ok: true, state: nextState };
@@ -697,6 +733,17 @@ export function updatePurchase(
       p.compraId === newCreated.id
         ? { ...p, compraId: oldPurchase.id, compraNumero: oldPurchase.numero }
         : p
+    ),
+    journalEntries: upsertJournalForOrigin(
+      {
+        ...applied.state,
+        journalEntries: removeJournalForOrigin(applied.state, 'Compra', newCreated.id),
+      },
+      buildPurchaseJournalEntry(
+        ensureAccountingAccounts(applied.state),
+        updatedPurchase,
+        nextJournalNumber(applied.state)
+      )
     ),
     auditLog: appendAudit(
       applied.state,
@@ -946,6 +993,13 @@ export function registerSale(
     );
   }
 
+  const accountingAccounts = ensureAccountingAccounts(state);
+  const saleEntry = buildSaleJournalEntry(
+    accountingAccounts,
+    sale,
+    nextJournalNumber(state)
+  );
+
   const nextState: AppState = {
     ...state,
     products: updatedProducts,
@@ -955,6 +1009,8 @@ export function registerSale(
     accounts,
     cashFlow,
     receivables,
+    accountingAccounts,
+    journalEntries: upsertJournalForOrigin(state, saleEntry),
     auditLog: appendAudit(
       state,
       'Ventas',
@@ -1048,6 +1104,15 @@ export function registerReceivablePayment(
     usuario: state.config.usuarioActual,
   };
 
+  const accountingAccounts = ensureAccountingAccounts(state);
+  const recEntry = buildReceivablePaymentJournalEntry(
+    accountingAccounts,
+    payment,
+    rec,
+    flow,
+    nextJournalNumber(state)
+  );
+
   const nextState: AppState = {
     ...state,
     receivables: state.receivables.map((r) =>
@@ -1059,6 +1124,8 @@ export function registerReceivablePayment(
     ),
     accounts,
     cashFlow: [flow, ...state.cashFlow],
+    accountingAccounts,
+    journalEntries: upsertJournalForOrigin(state, recEntry),
     auditLog: appendAudit(
       state,
       'Cuentas por Cobrar',
@@ -1152,6 +1219,15 @@ export function registerPayablePayment(
     usuario: state.config.usuarioActual,
   };
 
+  const accountingAccounts = ensureAccountingAccounts(state);
+  const payEntry = buildPayablePaymentJournalEntry(
+    accountingAccounts,
+    payment,
+    pay,
+    flow,
+    nextJournalNumber(state)
+  );
+
   const nextState: AppState = {
     ...state,
     payables: state.payables.map((p) =>
@@ -1163,6 +1239,8 @@ export function registerPayablePayment(
     ),
     accounts,
     cashFlow: [flow, ...state.cashFlow],
+    accountingAccounts,
+    journalEntries: upsertJournalForOrigin(state, payEntry),
     auditLog: appendAudit(
       state,
       'Cuentas por Pagar',
@@ -1237,10 +1315,19 @@ export function registerManualCashFlow(
     usuario: state.config.usuarioActual,
   };
 
+  const accountingAccounts = ensureAccountingAccounts(state);
+  const cfEntry = buildManualCashFlowJournalEntry(
+    accountingAccounts,
+    entry,
+    nextJournalNumber(state)
+  );
+
   const nextState: AppState = {
     ...state,
     accounts,
     cashFlow: [entry, ...state.cashFlow],
+    accountingAccounts,
+    journalEntries: upsertJournalForOrigin(state, cfEntry),
     auditLog: appendAudit(
       state,
       'Caja y Gastos',
@@ -1321,10 +1408,19 @@ export function registerAccountTransfer(
     usuario: state.config.usuarioActual,
   };
 
+  const accountingAccounts = ensureAccountingAccounts(state);
+  const trEntry = buildManualCashFlowJournalEntry(
+    accountingAccounts,
+    entry,
+    nextJournalNumber(state)
+  );
+
   const nextState: AppState = {
     ...state,
     accounts,
     cashFlow: [entry, ...state.cashFlow],
+    accountingAccounts,
+    journalEntries: upsertJournalForOrigin(state, trEntry),
     auditLog: appendAudit(
       state,
       'Caja y Gastos',
@@ -1708,10 +1804,19 @@ export function updateManualCashFlow(
     recurrencia: input.recurrencia || 'Ninguna',
   };
 
+  const accountingAccounts = ensureAccountingAccounts(state);
+  const cfEntry = buildManualCashFlowJournalEntry(
+    accountingAccounts,
+    updatedEntry,
+    nextJournalNumber(state)
+  );
+
   const nextState: AppState = {
     ...state,
     accounts,
     cashFlow: state.cashFlow.map((c) => (c.id === oldEntry.id ? updatedEntry : c)),
+    accountingAccounts,
+    journalEntries: upsertJournalForOrigin(state, cfEntry),
     auditLog: appendAudit(
       state,
       'Caja y Gastos',
@@ -1881,6 +1986,7 @@ function reverseSaleImpact(
     ),
     receivables: state.receivables.filter((r) => r.ventaId !== oldSale.id),
     sales: state.sales.filter((s) => s.id !== oldSale.id),
+    journalEntries: removeJournalForOrigin(state, 'Venta', oldSale.id),
   };
 
   return { ok: true, state: nextState };
@@ -1974,6 +2080,17 @@ export function updateSale(
       r.ventaId === newCreated.id
         ? { ...r, ventaId: oldSale.id, ventaNumero: oldSale.numero }
         : r
+    ),
+    journalEntries: upsertJournalForOrigin(
+      {
+        ...applied.state,
+        journalEntries: removeJournalForOrigin(applied.state, 'Venta', newCreated.id),
+      },
+      buildSaleJournalEntry(
+        ensureAccountingAccounts(applied.state),
+        updatedSale,
+        nextJournalNumber(applied.state)
+      )
     ),
     auditLog: appendAudit(
       applied.state,
@@ -2156,6 +2273,7 @@ export function deleteManualCashFlow(
     ...state,
     accounts,
     cashFlow: state.cashFlow.filter((c) => c.id !== oldEntry.id),
+    journalEntries: removeJournalForOrigin(state, 'CashFlow', oldEntry.id),
     auditLog: appendAudit(
       state,
       'Caja y Gastos',
@@ -2211,6 +2329,7 @@ export function cancelReceivablePayment(
     cashFlow: state.cashFlow.filter(
       (c) => !(c.referenciaTipo === 'Pago_CxC' && c.referenciaId === payment.id)
     ),
+    journalEntries: removeJournalForOrigin(state, 'Pago_CxC', payment.id),
     auditLog: appendAudit(
       state,
       'Cuentas por Cobrar',
@@ -2266,6 +2385,7 @@ export function cancelPayablePayment(
     cashFlow: state.cashFlow.filter(
       (c) => !(c.referenciaTipo === 'Pago_CxP' && c.referenciaId === payment.id)
     ),
+    journalEntries: removeJournalForOrigin(state, 'Pago_CxP', payment.id),
     auditLog: appendAudit(
       state,
       'Cuentas por Pagar',
@@ -2277,6 +2397,200 @@ export function cancelPayablePayment(
   };
 
   return { ok: true, state: nextState };
+}
+
+export function upsertAccountingAccount(
+  state: AppState,
+  input: Omit<AccountingAccount, 'id'> & { id?: string }
+): ActionResult {
+  if (state.config.rolActual === 'Solo lectura') {
+    return { ok: false, error: 'Permiso denegado: rol Solo lectura.', state };
+  }
+  const codigo = input.codigo.trim();
+  const nombre = input.nombre.trim();
+  if (!codigo || !nombre) {
+    return { ok: false, error: 'Código y nombre de cuenta son obligatorios.', state };
+  }
+
+  const current = ensureAccountingAccounts(state);
+  const dup = current.find((a) => a.codigo === codigo && a.id !== input.id);
+  if (dup) {
+    return { ok: false, error: `Ya existe una cuenta con el código ${codigo}.`, state };
+  }
+
+  const isEdit = Boolean(input.id && current.some((a) => a.id === input.id));
+  const account: AccountingAccount = {
+    id: input.id || generateId('ACC'),
+    codigo,
+    nombre,
+    tipo: input.tipo,
+    naturaleza:
+      input.tipo === 'Activo' || input.tipo === 'Costo' || input.tipo === 'Gasto'
+        ? 'Deudora'
+        : 'Acreedora',
+    sistema: input.sistema,
+    activo: input.activo,
+  };
+
+  const accountingAccounts = (
+    isEdit
+      ? current.map((a) => (a.id === account.id ? account : a))
+      : [...current, account]
+  ).sort((a, b) => a.codigo.localeCompare(b.codigo));
+
+  return {
+    ok: true,
+    state: {
+      ...state,
+      accountingAccounts,
+      auditLog: appendAudit(
+        state,
+        'Contabilidad',
+        isEdit ? 'EDITAR_CUENTA_CONTABLE' : 'CREAR_CUENTA_CONTABLE',
+        account.id,
+        `${account.codigo} - ${account.nombre} (${account.tipo})`
+      ),
+    },
+  };
+}
+
+export function registerManualJournalEntry(
+  state: AppState,
+  input: {
+    fecha: string;
+    descripcion: string;
+    lineas: Array<{ cuentaContableId: string; debeNIO: number; haberNIO: number; nota?: string }>;
+    adminOverride?: boolean;
+  }
+): ActionResult {
+  const periodCheck = canWriteInPeriod(state, input.fecha, input.adminOverride);
+  if (!periodCheck.allowed) return { ok: false, error: periodCheck.reason, state };
+
+  if (!input.descripcion.trim()) {
+    return { ok: false, error: 'La descripción del asiento es obligatoria.', state };
+  }
+
+  const accounts = ensureAccountingAccounts(state);
+  const builtLines: JournalLine[] = [];
+  for (const l of input.lineas) {
+    const debe = round2(l.debeNIO || 0);
+    const haber = round2(l.haberNIO || 0);
+    if (debe <= 0 && haber <= 0) continue;
+    if (debe > 0 && haber > 0) {
+      return { ok: false, error: 'Una línea no puede tener Debe y Haber a la vez.', state };
+    }
+    const acc = accounts.find((a) => a.id === l.cuentaContableId);
+    if (!acc) return { ok: false, error: 'Cuenta contable no encontrada.', state };
+    builtLines.push({
+      id: generateId('JLN'),
+      cuentaContableId: acc.id,
+      cuentaCodigo: acc.codigo,
+      cuentaNombre: acc.nombre,
+      debeNIO: debe,
+      haberNIO: haber,
+      ...(l.nota?.trim() ? { nota: l.nota.trim() } : {}),
+    });
+  }
+
+  if (builtLines.length < 2) {
+    return { ok: false, error: 'El asiento debe tener al menos 2 líneas.', state };
+  }
+
+  const totalDebeNIO = round2(builtLines.reduce((acc, l) => acc + l.debeNIO, 0));
+  const totalHaberNIO = round2(builtLines.reduce((acc, l) => acc + l.haberNIO, 0));
+  if (totalDebeNIO <= 0 || Math.abs(totalDebeNIO - totalHaberNIO) > 0.01) {
+    return {
+      ok: false,
+      error: `El asiento no cuadra: Debe (C$ ${totalDebeNIO}) ≠ Haber (C$ ${totalHaberNIO}).`,
+      state,
+    };
+  }
+
+  const entry: JournalEntry = {
+    id: generateId('AST'),
+    numero: nextJournalNumber(state),
+    fecha: input.fecha,
+    descripcion: input.descripcion.trim(),
+    origenTipo: 'Manual',
+    tasaCambio: state.config.tasaCambio,
+    totalDebeNIO,
+    totalHaberNIO,
+    lineas: builtLines,
+    usuario: state.config.usuarioActual,
+  };
+
+  return {
+    ok: true,
+    state: {
+      ...state,
+      accountingAccounts: accounts,
+      journalEntries: [entry, ...(state.journalEntries || [])],
+      auditLog: appendAudit(
+        state,
+        'Contabilidad',
+        'ASIENTO_MANUAL',
+        entry.id,
+        `${entry.numero}: ${entry.descripcion} (C$ ${totalDebeNIO})`
+      ),
+    },
+  };
+}
+
+export function deleteManualJournalEntry(
+  state: AppState,
+  entryId: string,
+  adminOverride = false
+): ActionResult {
+  const existing = (state.journalEntries || []).find((j) => j.id === entryId);
+  if (!existing) return { ok: false, error: 'Asiento no encontrado.', state };
+  if (existing.origenTipo !== 'Manual') {
+    return {
+      ok: false,
+      error: 'Solo se pueden eliminar asientos manuales aquí; los automáticos se anulan desde su documento origen.',
+      state,
+    };
+  }
+  const periodCheck = canWriteInPeriod(state, existing.fecha, adminOverride);
+  if (!periodCheck.allowed) return { ok: false, error: periodCheck.reason, state };
+
+  return {
+    ok: true,
+    state: {
+      ...state,
+      journalEntries: (state.journalEntries || []).filter((j) => j.id !== entryId),
+      auditLog: appendAudit(
+        state,
+        'Contabilidad',
+        'ELIMINAR_ASIENTO_MANUAL',
+        existing.id,
+        `Eliminado ${existing.numero}: ${existing.descripcion}`
+      ),
+    },
+  };
+}
+
+export function rebuildAccountingHistory(state: AppState): ActionResult {
+  if (state.config.rolActual === 'Solo lectura') {
+    return { ok: false, error: 'Permiso denegado: rol Solo lectura.', state };
+  }
+  const accountingAccounts = ensureAccountingAccounts(state);
+  const journalEntries = rebuildAllJournalEntries({ ...state, accountingAccounts });
+
+  return {
+    ok: true,
+    state: {
+      ...state,
+      accountingAccounts,
+      journalEntries,
+      auditLog: appendAudit(
+        state,
+        'Contabilidad',
+        'RECONSTRUIR_CONTABILIDAD',
+        'SYSTEM',
+        `Reconstruidos ${journalEntries.length} asientos contables desde historial.`
+      ),
+    },
+  };
 }
 
 

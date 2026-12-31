@@ -335,6 +335,57 @@ export interface Contact {
   creadoEn: string;
 }
 
+export type AccountingAccountType =
+  | 'Activo'
+  | 'Pasivo'
+  | 'Patrimonio'
+  | 'Ingreso'
+  | 'Costo'
+  | 'Gasto';
+
+export interface AccountingAccount {
+  id: string;
+  codigo: string;
+  nombre: string;
+  tipo: AccountingAccountType;
+  naturaleza: 'Deudora' | 'Acreedora';
+  sistema?: boolean;
+  activo: boolean;
+}
+
+export interface JournalLine {
+  id: string;
+  cuentaContableId: string;
+  cuentaCodigo: string;
+  cuentaNombre: string;
+  debeNIO: number;
+  haberNIO: number;
+  nota?: string;
+}
+
+export type JournalOriginType =
+  | 'Venta'
+  | 'Compra'
+  | 'Pago_CxC'
+  | 'Pago_CxP'
+  | 'CashFlow'
+  | 'Ajuste_Inventario'
+  | 'Manual';
+
+export interface JournalEntry {
+  id: string;
+  numero: string; // AST-0001
+  fecha: string;
+  descripcion: string;
+  origenTipo: JournalOriginType;
+  origenId?: string;
+  tasaCambio: number;
+  totalDebeNIO: number;
+  totalHaberNIO: number;
+  lineas: JournalLine[];
+  usuario: string;
+}
+
 export interface AppState {
   config: BusinessConfig;
   categories: Category[];
@@ -353,4 +404,6 @@ export interface AppState {
   monthlyCloses: MonthlyClose[];
   auditLog: AuditLogEntry[];
   syncQueue: SyncQueueItem[];
+  accountingAccounts?: AccountingAccount[];
+  journalEntries?: JournalEntry[];
 }
