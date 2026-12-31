@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Edit2, Eye, ImagePlus, Plus, ShoppingBag, Trash2 } from 'lucide-react';
+import { Edit2, Eye, ImagePlus, Plus, Search, ShoppingBag, Trash2 } from 'lucide-react';
 import { Modal } from '../components/ui/Modal';
 import {
   cancelPurchase,
@@ -40,6 +40,8 @@ export const PurchasesModule: React.FC<Props> = ({
     stockMinimoDefault: 5,
     permitirVentaSinStock: false,
   });
+  const [search, setSearch] = useState('');
+  const [monthFilter, setMonthFilter] = useState<string>('');
   const [catFilter, setCatFilter] = useState('ALL');
   const [selectedProdId, setSelectedProdId] = useState('');
   const [qty, setQty] = useState(10);
@@ -61,6 +63,27 @@ export const PurchasesModule: React.FC<Props> = ({
   >([]);
 
   const { monedaBaseReportes: cur, tasaCambio: rate } = state.config;
+  const currentMonth = new Date().toISOString().slice(0, 7);
+
+  const filteredPurchases = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return state.purchases.filter((p) => {
+      if (monthFilter && !p.fecha.startsWith(monthFilter)) return false;
+      if (!q) return true;
+      const matchesHeader =
+        p.numero.toLowerCase().includes(q) ||
+        p.proveedor.toLowerCase().includes(q) ||
+        p.usuario.toLowerCase().includes(q);
+      const matchesLine = p.lineas.some((l) => l.productoNombre.toLowerCase().includes(q));
+      return matchesHeader || matchesLine;
+    });
+  }, [state.purchases, search, monthFilter]);
+
+  const totalMostradoNIO = useMemo(
+    () => round2(filteredPurchases.reduce((acc, p) => acc + p.totalNIO, 0)),
+    [filteredPurchases]
+  );
+
   const selectedAccount = state.accounts.find((a) => a.id === cuentaId);
   const usesDifferentCurrency =
     moneda !== 'NIO' || (metodoPago !== 'Crédito' && selectedAccount?.moneda === 'USD');
@@ -174,20 +197,73 @@ export const PurchasesModule: React.FC<Props> = ({
 
   return (
     <div className="space-y-5">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-base font-semibold text-slate-900">Compras a Proveedores</h2>
           <p className="text-xs text-slate-500">
             Actualiza stock, Kardex, flujo de caja (contado) o Cuentas por Pagar (crédito)
           </p>
         </div>
-        <button
-          type="button"
-          onClick={openNewPurchase}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E3A8A] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#0F172A]"
-        >
-          <Plus className="h-4 w-4" /> Registrar Compra
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs">
+            <span className="text-slate-500">
+              {filteredPurchases.length} compras{monthFilter ? ` (${monthFilter})` : ''} · Total:{' '}
+            </span>
+            <span className="font-bold text-[#1E3A8A]">
+              {formatMoney(totalMostradoNIO, cur, rate)}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={openNewPurchase}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E3A8A] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#0F172A]"
+          >
+            <Plus className="h-4 w-4" /> Registrar Compra
+          </button>
+        </div>
+      </div>
+
+      {/* Filters */}
+      <div className="rounded-xl border border-slate-200 bg-white p-3.5 grid grid-cols-1 gap-2.5 sm:grid-cols-12 text-xs">
+        <div className="relative sm:col-span-7">
+          <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Buscar por No. compra, proveedor, usuario o producto..."
+            className="w-full rounded-lg border border-slate-200 pl-9 pr-3 py-2 focus:border-[#1E3A8A] focus:outline-none"
+          />
+        </div>
+        <div className="sm:col-span-5 flex items-center gap-1.5">
+          <input
+            type="month"
+            value={monthFilter}
+            onChange={(e) => setMonthFilter(e.target.value)}
+            className="flex-1 rounded-lg border border-slate-200 px-2.5 py-2 bg-white"
+            title="Filtrar por mes"
+          />
+          <button
+            type="button"
+            onClick={() => setMonthFilter(monthFilter === currentMonth ? '' : currentMonth)}
+            className={`rounded-lg border px-2.5 py-2 font-medium whitespace-nowrap ${
+              monthFilter === currentMonth
+                ? 'border-[#1E3A8A] bg-blue-50 text-[#1E3A8A]'
+                : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+            }`}
+          >
+            Este mes
+          </button>
+          {monthFilter && (
+            <button
+              type="button"
+              onClick={() => setMonthFilter('')}
+              className="rounded-lg border border-slate-200 px-2.5 py-2 text-slate-600 hover:bg-slate-50"
+            >
+              Todo
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
@@ -205,7 +281,7 @@ export const PurchasesModule: React.FC<Props> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {state.purchases.map((p) => (
+              {filteredPurchases.map((p) => (
                 <tr key={p.id} className="hover:bg-slate-50/70">
                   <td className="py-2.5 px-4 font-mono font-semibold text-slate-800">{p.numero}</td>
                   <td className="py-2.5 px-4 text-slate-600">{formatDateTimeNI(p.fecha)}</td>

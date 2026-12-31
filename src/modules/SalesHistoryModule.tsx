@@ -17,14 +17,17 @@ export const SalesHistoryModule: React.FC<Props> = ({ state, applyAction, onEdit
   const [search, setSearch] = useState('');
   const [metodoFilter, setMetodoFilter] = useState<string>('ALL');
   const [estadoFilter, setEstadoFilter] = useState<string>('ALL');
+  const [monthFilter, setMonthFilter] = useState<string>('');
   const [viewingSale, setViewingSale] = useState<Sale | null>(null);
   const [ticketSale, setTicketSale] = useState<Sale | null>(null);
 
   const { monedaBaseReportes: cur, tasaCambio: rate } = state.config;
+  const currentMonth = new Date().toISOString().slice(0, 7);
 
   const filteredSales = useMemo(() => {
     const q = search.trim().toLowerCase();
     return state.sales.filter((s) => {
+      if (monthFilter && !s.fecha.startsWith(monthFilter)) return false;
       if (metodoFilter !== 'ALL' && s.metodoPago !== metodoFilter) return false;
       if (estadoFilter !== 'ALL' && s.estadoPago !== estadoFilter) return false;
       if (!q) return true;
@@ -35,7 +38,7 @@ export const SalesHistoryModule: React.FC<Props> = ({ state, applyAction, onEdit
       const matchesLine = s.lineas.some((l) => l.productoNombre.toLowerCase().includes(q));
       return matchesHeader || matchesLine;
     });
-  }, [state.sales, search, metodoFilter, estadoFilter]);
+  }, [state.sales, search, monthFilter, metodoFilter, estadoFilter]);
 
   const totalMostradoNIO = useMemo(
     () => round2(filteredSales.reduce((acc, s) => acc + s.totalNIO, 0)),
@@ -54,7 +57,9 @@ export const SalesHistoryModule: React.FC<Props> = ({ state, applyAction, onEdit
           </p>
         </div>
         <div className="rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs">
-          <span className="text-slate-500">{filteredSales.length} ventas · Total: </span>
+          <span className="text-slate-500">
+            {filteredSales.length} ventas{monthFilter ? ` (${monthFilter})` : ''} · Total:{' '}
+          </span>
           <span className="font-bold text-[#1E3A8A]">
             {formatMoney(totalMostradoNIO, cur, rate)}
           </span>
@@ -63,7 +68,7 @@ export const SalesHistoryModule: React.FC<Props> = ({ state, applyAction, onEdit
 
       {/* Filters */}
       <div className="rounded-xl border border-slate-200 bg-white p-3.5 grid grid-cols-1 gap-2.5 sm:grid-cols-12 text-xs">
-        <div className="relative sm:col-span-6">
+        <div className="relative sm:col-span-4">
           <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
           <input
             type="text"
@@ -73,10 +78,39 @@ export const SalesHistoryModule: React.FC<Props> = ({ state, applyAction, onEdit
             className="w-full rounded-lg border border-slate-200 pl-9 pr-3 py-2 focus:border-[#1E3A8A] focus:outline-none"
           />
         </div>
+        <div className="sm:col-span-4 flex items-center gap-1.5">
+          <input
+            type="month"
+            value={monthFilter}
+            onChange={(e) => setMonthFilter(e.target.value)}
+            className="flex-1 rounded-lg border border-slate-200 px-2.5 py-2 bg-white"
+            title="Filtrar por mes"
+          />
+          <button
+            type="button"
+            onClick={() => setMonthFilter(monthFilter === currentMonth ? '' : currentMonth)}
+            className={`rounded-lg border px-2.5 py-2 font-medium whitespace-nowrap ${
+              monthFilter === currentMonth
+                ? 'border-[#1E3A8A] bg-blue-50 text-[#1E3A8A]'
+                : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+            }`}
+          >
+            Este mes
+          </button>
+          {monthFilter && (
+            <button
+              type="button"
+              onClick={() => setMonthFilter('')}
+              className="rounded-lg border border-slate-200 px-2.5 py-2 text-slate-600 hover:bg-slate-50"
+            >
+              Todo
+            </button>
+          )}
+        </div>
         <select
           value={metodoFilter}
           onChange={(e) => setMetodoFilter(e.target.value)}
-          className="sm:col-span-3 rounded-lg border border-slate-200 px-3 py-2 bg-white"
+          className="sm:col-span-2 rounded-lg border border-slate-200 px-3 py-2 bg-white"
         >
           <option value="ALL">Todos los métodos</option>
           <option value="Efectivo">Efectivo</option>
@@ -86,7 +120,7 @@ export const SalesHistoryModule: React.FC<Props> = ({ state, applyAction, onEdit
         <select
           value={estadoFilter}
           onChange={(e) => setEstadoFilter(e.target.value)}
-          className="sm:col-span-3 rounded-lg border border-slate-200 px-3 py-2 bg-white"
+          className="sm:col-span-2 rounded-lg border border-slate-200 px-3 py-2 bg-white"
         >
           <option value="ALL">Todos los estados</option>
           <option value="Pagada">Pagada</option>

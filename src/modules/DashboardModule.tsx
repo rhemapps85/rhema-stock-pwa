@@ -119,6 +119,25 @@ export const DashboardModule: React.FC<Props> = ({ state, onNavigate }) => {
   const { monedaBaseReportes: cur, tasaCambio: rate } = state.config;
   const [visible, setVisible] = useState<Record<WidgetId, boolean>>(() => loadVisibleWidgets());
   const [customizeOpen, setCustomizeOpen] = useState(false);
+  const [periodMonth, setPeriodMonth] = useState<string>('');
+  const currentMonth = new Date().toISOString().slice(0, 7);
+
+  const periodSales = useMemo(
+    () => (periodMonth ? state.sales.filter((s) => s.fecha.startsWith(periodMonth)) : state.sales),
+    [state.sales, periodMonth]
+  );
+  const periodPurchases = useMemo(
+    () =>
+      periodMonth
+        ? state.purchases.filter((p) => p.fecha.startsWith(periodMonth))
+        : state.purchases,
+    [state.purchases, periodMonth]
+  );
+  const periodCashFlow = useMemo(
+    () =>
+      periodMonth ? state.cashFlow.filter((c) => c.fecha.startsWith(periodMonth)) : state.cashFlow,
+    [state.cashFlow, periodMonth]
+  );
 
   const updateVisible = (next: Record<WidgetId, boolean>) => {
     setVisible(next);
@@ -136,32 +155,32 @@ export const DashboardModule: React.FC<Props> = ({ state, onNavigate }) => {
   const kpis = useMemo(
     () =>
       computeDashboardKPIs({
-        sales: state.sales,
-        purchases: state.purchases,
-        cashFlow: state.cashFlow,
+        sales: periodSales,
+        purchases: periodPurchases,
+        cashFlow: periodCashFlow,
         receivables: state.receivables,
         payables: state.payables,
         accounts: state.accounts,
         products: state.products,
         tasaCambio: rate,
       }),
-    [state, rate]
+    [periodSales, periodPurchases, periodCashFlow, state.receivables, state.payables, state.accounts, state.products, rate]
   );
 
   const topSold = useMemo(
-    () => computeTopSoldProducts(state.sales, state.categories, 5),
-    [state.sales, state.categories]
+    () => computeTopSoldProducts(periodSales, state.categories, 5),
+    [periodSales, state.categories]
   );
   const topPurchased = useMemo(
-    () => computeTopPurchasedProducts(state.purchases, state.categories, 5),
-    [state.purchases, state.categories]
+    () => computeTopPurchasedProducts(periodPurchases, state.categories, 5),
+    [periodPurchases, state.categories]
   );
   const catPerf = useMemo(
-    () => computeCategoryPerformance(state.categories, state.products, state.sales),
-    [state.categories, state.products, state.sales]
+    () => computeCategoryPerformance(state.categories, state.products, periodSales),
+    [state.categories, state.products, periodSales]
   );
   const periodFlow = useMemo(() => computeCashFlowByPeriod(state.cashFlow), [state.cashFlow]);
-  const expensesByRubro = useMemo(() => computeExpensesByRubro(state.cashFlow), [state.cashFlow]);
+  const expensesByRubro = useMemo(() => computeExpensesByRubro(periodCashFlow), [periodCashFlow]);
 
   const lowStockProducts = state.products.filter(
     (p) => p.activo && getStockStatus(p) !== 'Normal'
@@ -190,22 +209,56 @@ export const DashboardModule: React.FC<Props> = ({ state, onNavigate }) => {
 
   return (
     <div className="space-y-6">
-      {/* Header + Customize Button */}
+      {/* Header + Period Filter + Customize Button */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="text-base font-semibold text-slate-900">Resumen Ejecutivo</h2>
+          <h2 className="text-base font-semibold text-slate-900">
+            Resumen Ejecutivo {periodMonth ? `· ${periodMonth}` : ''}
+          </h2>
           <p className="text-xs text-slate-500">
             Indicadores en tiempo real en {cur === 'NIO' ? 'Córdobas (C$)' : 'Dólares ($)'}
+            {periodMonth ? ` · Filtrado al mes ${periodMonth}` : ' · Todo el historial'}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setCustomizeOpen(true)}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-        >
-          <SlidersHorizontal className="h-3.5 w-3.5 text-[#1E3A8A]" />
-          Personalizar Dashboard
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white p-1 text-xs">
+            <button
+              type="button"
+              onClick={() => setPeriodMonth('')}
+              className={`rounded-md px-2.5 py-1 font-medium ${
+                !periodMonth ? 'bg-[#1E3A8A] text-white' : 'text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              Todo
+            </button>
+            <button
+              type="button"
+              onClick={() => setPeriodMonth(currentMonth)}
+              className={`rounded-md px-2.5 py-1 font-medium ${
+                periodMonth === currentMonth
+                  ? 'bg-[#1E3A8A] text-white'
+                  : 'text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              Este mes
+            </button>
+            <input
+              type="month"
+              value={periodMonth}
+              onChange={(e) => setPeriodMonth(e.target.value)}
+              className="rounded-md border border-slate-200 px-2 py-0.5 text-xs text-slate-700"
+              title="Seleccionar mes específico"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={() => setCustomizeOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5 text-[#1E3A8A]" />
+            Personalizar Dashboard
+          </button>
+        </div>
       </div>
 
       {/* Alerts Banner if any */}
