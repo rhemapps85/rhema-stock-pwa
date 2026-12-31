@@ -10,10 +10,12 @@ import {
 import {
   deleteManualPayable,
   rebuildAccountingHistory,
+  registerAccountTransfer,
   registerManualJournalEntry,
   registerManualPayable,
   registerManualReceivable,
   registerSale,
+  upsertAccount,
 } from './engine';
 
 describe('Accounting Engine (Partida Doble)', () => {
@@ -187,5 +189,51 @@ describe('Accounting Engine (Partida Doble)', () => {
     expect(linePnl.totalIngresos).toBe(900);
     expect(linePnl.costoVentas).toBe(400);
     expect(linePnl.utilidadBruta).toBe(500);
+  });
+
+  it('keeps 1101 Cash & Banks reconciled with Dashboard liquidity on new account initial balance and FX transfers', () => {
+    const demo = createPaletasDemoState();
+    const rebuilt = rebuildAccountingHistory(demo);
+    expect(rebuilt.ok).toBe(true);
+
+    // Create a new USD account with initial balance 50.38
+    const accRes = upsertAccount(rebuilt.state, {
+      nombre: 'BAC Dólares',
+      tipo: 'Banco',
+      moneda: 'USD',
+      saldoInicial: 50.38,
+      activo: true,
+    });
+    expect(accRes.ok).toBe(true);
+
+    // Perform an FX transfer from USD to NIO at a custom rate (37.00 vs 36.62)
+    const usdAcc = accRes.state.accounts.find((a) => a.nombre === 'BAC Dólares')!;
+    const nioAcc = accRes.state.accounts.find((a) => a.moneda === 'NIO')!;
+    const trRes = registerAccountTransfer(accRes.state, {
+      fecha: new Date().toISOString(),
+      cuentaOrigenId: usdAcc.id,
+      cuentaDestinoId: nioAcc.id,
+      montoOrigen: 20,
+      tasaAplicada: 37.0,
+      notas: 'Venta de $20',
+    });
+    expect(trRes.ok).toBe(true);
+
+    const rate = trRes.state.config.tasaCambio;
+    const liquidezNIO = Number(
+      trRes.state.accounts
+        .filter((a) => a.activo)
+        .reduce((acc, a) => acc + (a.moneda === 'NIO' ? a.saldoActual : a.saldoActual * rate), 0)
+        .toFixed(2)
+    );
+    let saldo1101 = 0;
+    for (const e of trRes.state.journalEntries || []) {
+      for (const l of e.lineas) {
+        if (l.cuentaCodigo === '1101') {
+          saldo1101 += l.debeNIO - l.haberNIO;
+        }
+      }
+    }
+    expect(Math.abs(liquidezNIO - saldo1101)).toBeLessThanOrEqual(0.05);
   });
 });

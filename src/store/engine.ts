@@ -1706,18 +1706,54 @@ export function upsertAccount(
   }
 
   const id = generateNextDocNumber('CTA', state.accounts.map((a) => a.id));
+  const initialBalance = round2(Number(input.saldoInicial) || 0);
   const newAcc: AccountFund = {
     id,
     nombre: cleanName,
     tipo: input.tipo,
     moneda: input.moneda,
-    saldoActual: round2(Number(input.saldoInicial) || 0),
+    saldoActual: initialBalance,
     activo: input.activo,
   };
+
+  let cashFlow = state.cashFlow;
+  const accountingAccounts = ensureAccountingAccounts(state);
+  let journalEntries = state.journalEntries;
+
+  if (initialBalance > 0) {
+    const dualInit = convertCurrency(initialBalance, input.moneda, state.config.tasaCambio);
+    const initFlow: CashFlowEntry = {
+      id: generateNextDocNumber('FLJ', cashFlow.map((c) => c.id)),
+      fecha: new Date().toISOString(),
+      tipo: 'INGRESO',
+      naturaleza: 'INGRESO_EXTRAORDINARIO',
+      rubro: 'Aportes de capital',
+      descripcion: `Saldo inicial cuenta ${cleanName}`,
+      cuentaDestinoId: id,
+      monedaOriginal: input.moneda,
+      montoOriginal: dualInit.montoOriginal,
+      tasaCambio: dualInit.tasaCambio,
+      montoNIO: dualInit.montoNIO,
+      montoUSD: dualInit.montoUSD,
+      referenciaTipo: 'Manual',
+      usuario: state.config.usuarioActual,
+    };
+    cashFlow = [initFlow, ...cashFlow];
+    const initEntry = buildManualCashFlowJournalEntry(
+      accountingAccounts,
+      initFlow,
+      nextJournalNumber(state),
+      { ...(state.config.rubroAccountMap || {}), 'Aportes de capital': 'ACC-3101' }
+    );
+    journalEntries = upsertJournalForOrigin(state, initEntry);
+  }
 
   const nextState: AppState = {
     ...state,
     accounts: [...state.accounts, newAcc],
+    cashFlow,
+    accountingAccounts,
+    ...(journalEntries ? { journalEntries } : {}),
     auditLog: appendAudit(
       state,
       'Caja y Gastos',
@@ -2582,6 +2618,111 @@ export function deleteManualJournalEntry(
   };
 }
 
+export function reconcileCashBalanceWithAccounting(state: AppState): ActionResult {
+  if (state.config.rolActual === 'Solo lectura') {
+    return { ok: false, error: 'Permiso denegado: rol Solo lectura.', state };
+  }
+  const accountingAccounts = ensureAccountingAccounts(state);
+  const safeRate = state.config.tasaCambio > 0 ? state.config.tasaCambio : 36.62;
+  const liquidezTotalNIO = round2(
+    state.accounts
+      .filter((a) => a.activo)
+      .reduce((acc, a) => acc + (a.moneda === 'NIO' ? a.saldoActual : a.saldoActual * safeRate), 0)
+  );
+
+  const acc1101 = accountingAccounts.find((a) => a.codigo === '1101') || accountingAccounts[0];
+  const acc3101 =
+    accountingAccounts.find((a) => a.codigo === '3101') ||
+    accountingAccounts.find((a) => a.tipo === 'Patrimonio') ||
+    accountingAccounts[0];
+
+  const entries = state.journalEntries || [];
+  let saldo1101 = 0;
+  for (const e of entries) {
+    for (const l of e.lineas) {
+      if (l.cuentaContableId === acc1101.id || l.cuentaCodigo === '1101') {
+        saldo1101 = round2(saldo1101 + l.debeNIO - l.haberNIO);
+      }
+    }
+  }
+
+  const diff = round2(liquidezTotalNIO - saldo1101);
+  if (Math.abs(diff) <= 0.01) {
+    return { ok: true, state: { ...state, accountingAccounts } };
+  }
+
+  const absDiff = Math.abs(diff);
+  const isPositive = diff > 0;
+  const cuadreEntry: JournalEntry = {
+    id: generateId('AST'),
+    numero: nextJournalNumber(state),
+    fecha: new Date().toISOString(),
+    descripcion: 'Cuadre saldo inicial Caja/Bancos (1101 vs Liquidez)',
+    origenTipo: 'Manual',
+    tasaCambio: safeRate,
+    totalDebeNIO: absDiff,
+    totalHaberNIO: absDiff,
+    lineas: isPositive
+      ? [
+          {
+            id: generateId('JLN'),
+            cuentaContableId: acc1101.id,
+            cuentaCodigo: acc1101.codigo,
+            cuentaNombre: acc1101.nombre,
+            debeNIO: absDiff,
+            haberNIO: 0,
+            nota: 'Ajuste cuadre saldo inicial de cuentas',
+          },
+          {
+            id: generateId('JLN'),
+            cuentaContableId: acc3101.id,
+            cuentaCodigo: acc3101.codigo,
+            cuentaNombre: acc3101.nombre,
+            debeNIO: 0,
+            haberNIO: absDiff,
+            nota: 'Contrapartida saldo inicial Caja/Bancos',
+          },
+        ]
+      : [
+          {
+            id: generateId('JLN'),
+            cuentaContableId: acc3101.id,
+            cuentaCodigo: acc3101.codigo,
+            cuentaNombre: acc3101.nombre,
+            debeNIO: absDiff,
+            haberNIO: 0,
+            nota: 'Ajuste cuadre saldo inicial de cuentas',
+          },
+          {
+            id: generateId('JLN'),
+            cuentaContableId: acc1101.id,
+            cuentaCodigo: acc1101.codigo,
+            cuentaNombre: acc1101.nombre,
+            debeNIO: 0,
+            haberNIO: absDiff,
+            nota: 'Ajuste cuadre saldo inicial Caja/Bancos',
+          },
+        ],
+    usuario: state.config.usuarioActual,
+  };
+
+  return {
+    ok: true,
+    state: {
+      ...state,
+      accountingAccounts,
+      journalEntries: [cuadreEntry, ...entries],
+      auditLog: appendAudit(
+        state,
+        'Contabilidad',
+        'CUADRE_CAJA_1101',
+        cuadreEntry.id,
+        `Cuadre 1101 vs Liquidez por C$ ${diff}`
+      ),
+    },
+  };
+}
+
 export function rebuildAccountingHistory(state: AppState): ActionResult {
   if (state.config.rolActual === 'Solo lectura') {
     return { ok: false, error: 'Permiso denegado: rol Solo lectura.', state };
@@ -2589,21 +2730,20 @@ export function rebuildAccountingHistory(state: AppState): ActionResult {
   const accountingAccounts = ensureAccountingAccounts(state);
   const journalEntries = rebuildAllJournalEntries({ ...state, accountingAccounts });
 
-  return {
-    ok: true,
-    state: {
-      ...state,
-      accountingAccounts,
-      journalEntries,
-      auditLog: appendAudit(
-        state,
-        'Contabilidad',
-        'RECONSTRUIR_CONTABILIDAD',
-        'SYSTEM',
-        `Reconstruidos ${journalEntries.length} asientos contables desde historial.`
-      ),
-    },
+  const rebuiltState: AppState = {
+    ...state,
+    accountingAccounts,
+    journalEntries,
+    auditLog: appendAudit(
+      state,
+      'Contabilidad',
+      'RECONSTRUIR_CONTABILIDAD',
+      'SYSTEM',
+      `Reconstruidos ${journalEntries.length} asientos contables desde historial.`
+    ),
   };
+
+  return reconcileCashBalanceWithAccounting(rebuiltState);
 }
 
 export function registerManualReceivable(

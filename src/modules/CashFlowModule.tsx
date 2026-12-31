@@ -646,7 +646,15 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
               <label className="block font-medium text-slate-700 mb-1">Cuenta</label>
               <select
                 value={flowForm.cuentaId}
-                onChange={(e) => setFlowForm((f) => ({ ...f, cuentaId: e.target.value }))}
+                onChange={(e) => {
+                  const nextId = e.target.value;
+                  const acc = state.accounts.find((a) => a.id === nextId);
+                  setFlowForm((f) => ({
+                    ...f,
+                    cuentaId: nextId,
+                    moneda: acc ? acc.moneda : f.moneda,
+                  }));
+                }}
                 className="w-full rounded-lg border border-slate-200 px-2.5 py-2"
               >
                 {state.accounts.map((a) => (

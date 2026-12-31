@@ -20,6 +20,7 @@ import {
 import {
   deleteManualJournalEntry,
   rebuildAccountingHistory,
+  reconcileCashBalanceWithAccounting,
   registerManualJournalEntry,
 } from '../store/engine';
 import type { ActionResult } from '../store/engine';
@@ -96,6 +97,25 @@ export const AccountingModule: React.FC<Props> = ({ state, applyAction }) => {
     () => computeTrialBalance(accounts, entries, monthFilter || undefined),
     [accounts, entries, monthFilter]
   );
+
+  const cashReconciliation = useMemo(() => {
+    const safeRate = rate > 0 ? rate : 36.62;
+    const liquidezNIO = round2(
+      state.accounts
+        .filter((a) => a.activo)
+        .reduce((acc, a) => acc + (a.moneda === 'NIO' ? a.saldoActual : a.saldoActual * safeRate), 0)
+    );
+    let saldo1101 = 0;
+    for (const e of entries) {
+      for (const l of e.lineas) {
+        if (l.cuentaCodigo === '1101') {
+          saldo1101 = round2(saldo1101 + l.debeNIO - l.haberNIO);
+        }
+      }
+    }
+    const diff = round2(liquidezNIO - saldo1101);
+    return { liquidezNIO, saldo1101, diff };
+  }, [state.accounts, entries, rate]);
 
   const selectedBusinessLine = useMemo(
     () => state.categories.find((c) => c.id === businessLineId) || null,
@@ -306,6 +326,36 @@ export const AccountingModule: React.FC<Props> = ({ state, applyAction }) => {
           </button>
         </div>
       </div>
+
+      {/* Cash Reconciliation Status Banner */}
+      {Math.abs(cashReconciliation.diff) > 0.05 ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50/80 px-4 py-2.5 text-xs">
+          <div className="text-amber-900">
+            <span className="font-semibold">Diferencia entre Liquidez Dashboard y Cuenta 1101:</span>{' '}
+            Dashboard: <strong>{formatMoney(cashReconciliation.liquidezNIO, cur, rate)}</strong> ·
+            Contabilidad 1101: <strong>{formatMoney(cashReconciliation.saldo1101, cur, rate)}</strong>{' '}
+            · Diferencia: <strong>{formatMoney(cashReconciliation.diff, cur, rate)}</strong>
+          </div>
+          <button
+            type="button"
+            onClick={() =>
+              applyAction(
+                (prev) => reconcileCashBalanceWithAccounting(prev),
+                'Cuenta 1101 cuadrada con la Liquidez de Caja/Bancos.'
+              )
+            }
+            className="rounded-lg bg-amber-600 px-3 py-1.5 font-semibold text-white hover:bg-amber-700"
+          >
+            Cuadrar 1101 ahora
+          </button>
+        </div>
+      ) : (
+        <div className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50/60 px-4 py-2 text-[11px] text-emerald-800">
+          <span>
+            <strong>Caja Cuadrada ✓</strong> · Liquidez Dashboard = Cuenta 1101 ({formatMoney(cashReconciliation.liquidezNIO, cur, rate)})
+          </span>
+        </div>
+      )}
 
       {/* Sub-navigation tabs */}
       <div className="flex flex-wrap gap-1.5 border-b border-slate-200 pb-2 text-xs">

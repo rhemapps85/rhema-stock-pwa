@@ -400,8 +400,15 @@ export function buildManualCashFlowJournalEntry(
   const mappedAccId = rubroAccountMap[entry.rubro];
 
   if (entry.tipo === 'TRANSFERENCIA') {
-    lineas.push(makeLine(accounts, '1101', monto, 0, `Entrada transferencia (${entry.cuentaDestinoId || ''})`));
+    const diff = round2(entry.diferencialCambiarioNIO || 0);
+    const entradaNIO = round2(monto + diff);
+    lineas.push(makeLine(accounts, '1101', entradaNIO, 0, `Entrada transferencia (${entry.cuentaDestinoId || ''})`));
     lineas.push(makeLine(accounts, '1101', 0, monto, `Salida transferencia (${entry.cuentaOrigenId || ''})`));
+    if (diff > 0) {
+      lineas.push(makeLine(accounts, '4202', 0, diff, 'Diferencial cambiario transferencia'));
+    } else if (diff < 0) {
+      lineas.push(makeLine(accounts, '6201', Math.abs(diff), 0, 'Diferencial cambiario transferencia'));
+    }
   } else if (entry.tipo === 'INGRESO') {
     const lowerRubro = entry.rubro.toLowerCase();
     const fallbackCode =
