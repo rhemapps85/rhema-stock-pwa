@@ -139,6 +139,9 @@ export function upsertCategory(
     creadoEn: isEdit
       ? state.categories.find((c) => c.id === id)!.creadoEn
       : new Date().toISOString(),
+    ...(category.cuentaIngresoId ? { cuentaIngresoId: category.cuentaIngresoId } : {}),
+    ...(category.cuentaCostoId ? { cuentaCostoId: category.cuentaCostoId } : {}),
+    ...(category.cuentaInventarioId ? { cuentaInventarioId: category.cuentaInventarioId } : {}),
   };
 
   const categories = isEdit
@@ -333,7 +336,8 @@ export function adjustStock(
     accountingAccounts,
     movement,
     state.config.tasaCambio,
-    nextJournalNumber(state)
+    nextJournalNumber(state),
+    state.categories
   );
 
   const nextState: AppState = {
@@ -541,7 +545,8 @@ export function registerPurchase(
   const purchaseEntry = buildPurchaseJournalEntry(
     accountingAccounts,
     purchase,
-    nextJournalNumber(state)
+    nextJournalNumber(state),
+    state.categories
   );
 
   const nextState: AppState = {
@@ -744,7 +749,8 @@ export function updatePurchase(
       buildPurchaseJournalEntry(
         ensureAccountingAccounts(applied.state),
         updatedPurchase,
-        nextJournalNumber(applied.state)
+        nextJournalNumber(applied.state),
+        applied.state.categories
       )
     ),
     auditLog: appendAudit(
@@ -999,7 +1005,8 @@ export function registerSale(
   const saleEntry = buildSaleJournalEntry(
     accountingAccounts,
     sale,
-    nextJournalNumber(state)
+    nextJournalNumber(state),
+    state.categories
   );
 
   const nextState: AppState = {
@@ -1321,7 +1328,8 @@ export function registerManualCashFlow(
   const cfEntry = buildManualCashFlowJournalEntry(
     accountingAccounts,
     entry,
-    nextJournalNumber(state)
+    nextJournalNumber(state),
+    state.config.rubroAccountMap
   );
 
   const nextState: AppState = {
@@ -1414,7 +1422,8 @@ export function registerAccountTransfer(
   const trEntry = buildManualCashFlowJournalEntry(
     accountingAccounts,
     entry,
-    nextJournalNumber(state)
+    nextJournalNumber(state),
+    state.config.rubroAccountMap
   );
 
   const nextState: AppState = {
@@ -1810,7 +1819,8 @@ export function updateManualCashFlow(
   const cfEntry = buildManualCashFlowJournalEntry(
     accountingAccounts,
     updatedEntry,
-    nextJournalNumber(state)
+    nextJournalNumber(state),
+    state.config.rubroAccountMap
   );
 
   const nextState: AppState = {
@@ -2091,7 +2101,8 @@ export function updateSale(
       buildSaleJournalEntry(
         ensureAccountingAccounts(applied.state),
         updatedSale,
-        nextJournalNumber(applied.state)
+        nextJournalNumber(applied.state),
+        applied.state.categories
       )
     ),
     auditLog: appendAudit(

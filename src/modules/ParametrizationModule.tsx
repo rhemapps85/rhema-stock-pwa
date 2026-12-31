@@ -45,7 +45,9 @@ export const ParametrizationModule: React.FC<Props> = ({
 
   // Expense & Income rubros
   const [newGastoRubro, setNewGastoRubro] = useState('');
+  const [newGastoAccId, setNewGastoAccId] = useState('ACC-6101');
   const [newIngresoRubro, setNewIngresoRubro] = useState('');
+  const [newIngresoAccId, setNewIngresoAccId] = useState('ACC-4201');
 
   // Account modal
   const [accountModalOpen, setAccountModalOpen] = useState(false);
@@ -145,6 +147,17 @@ export const ParametrizationModule: React.FC<Props> = ({
     if (ok) setAccountModalOpen(false);
   };
 
+  const rubroMap = state.config.rubroAccountMap || {};
+
+  const updateRubroAccount = (rubro: string, accountId: string) => {
+    updateConfig({
+      rubroAccountMap: {
+        ...rubroMap,
+        [rubro]: accountId,
+      },
+    });
+  };
+
   const addGastoRubro = (e: React.FormEvent) => {
     e.preventDefault();
     const clean = newGastoRubro.trim();
@@ -152,13 +165,19 @@ export const ParametrizationModule: React.FC<Props> = ({
     if (state.config.rubrosGasto.some((r) => r.toLowerCase() === clean.toLowerCase())) {
       return;
     }
-    updateConfig({ rubrosGasto: [...state.config.rubrosGasto, clean] });
+    updateConfig({
+      rubrosGasto: [...state.config.rubrosGasto, clean],
+      rubroAccountMap: { ...rubroMap, [clean]: newGastoAccId || 'ACC-6101' },
+    });
     setNewGastoRubro('');
   };
 
   const removeGastoRubro = (rubro: string) => {
+    const nextMap = { ...rubroMap };
+    delete nextMap[rubro];
     updateConfig({
       rubrosGasto: state.config.rubrosGasto.filter((r) => r !== rubro),
+      rubroAccountMap: nextMap,
     });
   };
 
@@ -169,13 +188,19 @@ export const ParametrizationModule: React.FC<Props> = ({
     if (state.config.rubrosIngreso.some((r) => r.toLowerCase() === clean.toLowerCase())) {
       return;
     }
-    updateConfig({ rubrosIngreso: [...state.config.rubrosIngreso, clean] });
+    updateConfig({
+      rubrosIngreso: [...state.config.rubrosIngreso, clean],
+      rubroAccountMap: { ...rubroMap, [clean]: newIngresoAccId || 'ACC-4201' },
+    });
     setNewIngresoRubro('');
   };
 
   const removeIngresoRubro = (rubro: string) => {
+    const nextMap = { ...rubroMap };
+    delete nextMap[rubro];
     updateConfig({
       rubrosIngreso: state.config.rubrosIngreso.filter((r) => r !== rubro),
+      rubroAccountMap: nextMap,
     });
   };
 
@@ -307,45 +332,74 @@ export const ParametrizationModule: React.FC<Props> = ({
         <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
           <div>
             <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
-              <Tag className="h-4 w-4 text-rose-600" /> Categorías de Egreso / Gasto
+              <Tag className="h-4 w-4 text-rose-600" /> Conceptos de Egreso / Gasto (y Cuenta Contable)
             </h3>
             <p className="text-xs text-slate-500">
-              Rubros disponibles al registrar gastos operativos en Caja y Gastos
+              Crea conceptos de gasto y asígnales su cuenta contable para Libro Diario y P&amp;L
             </p>
           </div>
-          <form onSubmit={addGastoRubro} className="flex gap-2 text-xs">
+          <form onSubmit={addGastoRubro} className="grid grid-cols-1 sm:grid-cols-12 gap-2 text-xs">
             <input
               value={newGastoRubro}
               onChange={(e) => setNewGastoRubro(e.target.value)}
-              placeholder="Nuevo rubro de gasto (ej. Publicidad)..."
-              className="flex-1 rounded-lg border border-slate-200 px-3 py-2"
+              placeholder="Nuevo concepto (ej. Publicidad)..."
+              className="sm:col-span-5 rounded-lg border border-slate-200 px-3 py-2"
             />
+            <select
+              value={newGastoAccId}
+              onChange={(e) => setNewGastoAccId(e.target.value)}
+              className="sm:col-span-4 rounded-lg border border-slate-200 px-2.5 py-2 bg-white"
+            >
+              {accountingAccounts
+                .filter((a) => a.activo && (a.tipo === 'Gasto' || a.tipo === 'Costo'))
+                .map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.codigo} · {a.nombre}
+                  </option>
+                ))}
+            </select>
             <button
               type="submit"
-              className="inline-flex items-center gap-1 rounded-lg bg-[#1E3A8A] px-3.5 py-2 font-semibold text-white hover:bg-[#0F172A]"
+              className="sm:col-span-3 inline-flex items-center justify-center gap-1 rounded-lg bg-[#1E3A8A] px-3 py-2 font-semibold text-white hover:bg-[#0F172A]"
             >
               <Plus className="h-3.5 w-3.5" /> Agregar
             </button>
           </form>
-          <div className="flex flex-wrap gap-2 text-xs">
+          <div className="space-y-1.5 text-xs max-h-64 overflow-y-auto pr-1">
             {state.config.rubrosGasto.map((r) => (
-              <span
+              <div
                 key={r}
-                className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 font-medium text-slate-800"
+                className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-1.5"
               >
-                {r}
-                <button
-                  type="button"
-                  onClick={() => removeGastoRubro(r)}
-                  className="text-slate-400 hover:text-rose-600"
-                  title={`Eliminar "${r}"`}
-                >
-                  <Trash2 className="h-3 w-3" />
-                </button>
-              </span>
+                <span className="font-medium text-slate-800 truncate">{r}</span>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <select
+                    value={rubroMap[r] || 'ACC-6101'}
+                    onChange={(e) => updateRubroAccount(r, e.target.value)}
+                    className="rounded border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-700 max-w-[180px]"
+                    title="Cuenta contable asignada"
+                  >
+                    {accountingAccounts
+                      .filter((a) => a.activo && (a.tipo === 'Gasto' || a.tipo === 'Costo'))
+                      .map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {a.codigo} · {a.nombre}
+                        </option>
+                      ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => removeGastoRubro(r)}
+                    className="text-slate-400 hover:text-rose-600 p-1"
+                    title={`Eliminar "${r}"`}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
             ))}
             {state.config.rubrosGasto.length === 0 && (
-              <p className="text-slate-400">Sin rubros de gasto configurados.</p>
+              <p className="text-slate-400">Sin conceptos de gasto configurados.</p>
             )}
           </div>
         </div>
@@ -354,45 +408,79 @@ export const ParametrizationModule: React.FC<Props> = ({
         <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
           <div>
             <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
-              <Tag className="h-4 w-4 text-emerald-600" /> Categorías de Ingreso
+              <Tag className="h-4 w-4 text-emerald-600" /> Conceptos de Ingreso (y Cuenta Contable)
             </h3>
             <p className="text-xs text-slate-500">
-              Rubros disponibles al registrar ingresos no operativos en Caja y Gastos
+              Crea conceptos de ingreso y asígnales su cuenta contable (Ingreso o Patrimonio)
             </p>
           </div>
-          <form onSubmit={addIngresoRubro} className="flex gap-2 text-xs">
+          <form onSubmit={addIngresoRubro} className="grid grid-cols-1 sm:grid-cols-12 gap-2 text-xs">
             <input
               value={newIngresoRubro}
               onChange={(e) => setNewIngresoRubro(e.target.value)}
-              placeholder="Nuevo rubro de ingreso (ej. Intereses)..."
-              className="flex-1 rounded-lg border border-slate-200 px-3 py-2"
+              placeholder="Nuevo concepto (ej. Comisiones)..."
+              className="sm:col-span-5 rounded-lg border border-slate-200 px-3 py-2"
             />
+            <select
+              value={newIngresoAccId}
+              onChange={(e) => setNewIngresoAccId(e.target.value)}
+              className="sm:col-span-4 rounded-lg border border-slate-200 px-2.5 py-2 bg-white"
+            >
+              {accountingAccounts
+                .filter((a) => a.activo && (a.tipo === 'Ingreso' || a.tipo === 'Patrimonio'))
+                .map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.codigo} · {a.nombre}
+                  </option>
+                ))}
+            </select>
             <button
               type="submit"
-              className="inline-flex items-center gap-1 rounded-lg bg-[#1E3A8A] px-3.5 py-2 font-semibold text-white hover:bg-[#0F172A]"
+              className="sm:col-span-3 inline-flex items-center justify-center gap-1 rounded-lg bg-[#1E3A8A] px-3 py-2 font-semibold text-white hover:bg-[#0F172A]"
             >
               <Plus className="h-3.5 w-3.5" /> Agregar
             </button>
           </form>
-          <div className="flex flex-wrap gap-2 text-xs">
-            {state.config.rubrosIngreso.map((r) => (
-              <span
-                key={r}
-                className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 font-medium text-slate-800"
-              >
-                {r}
-                <button
-                  type="button"
-                  onClick={() => removeIngresoRubro(r)}
-                  className="text-slate-400 hover:text-rose-600"
-                  title={`Eliminar "${r}"`}
+          <div className="space-y-1.5 text-xs max-h-64 overflow-y-auto pr-1">
+            {state.config.rubrosIngreso.map((r) => {
+              const lower = r.toLowerCase();
+              const defaultId =
+                lower.includes('aporte') || lower.includes('capital') ? 'ACC-3101' : 'ACC-4201';
+              return (
+                <div
+                  key={r}
+                  className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-1.5"
                 >
-                  <Trash2 className="h-3 w-3" />
-                </button>
-              </span>
-            ))}
+                  <span className="font-medium text-slate-800 truncate">{r}</span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <select
+                      value={rubroMap[r] || defaultId}
+                      onChange={(e) => updateRubroAccount(r, e.target.value)}
+                      className="rounded border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-700 max-w-[180px]"
+                      title="Cuenta contable asignada"
+                    >
+                      {accountingAccounts
+                        .filter((a) => a.activo && (a.tipo === 'Ingreso' || a.tipo === 'Patrimonio'))
+                        .map((a) => (
+                          <option key={a.id} value={a.id}>
+                            {a.codigo} · {a.nombre}
+                          </option>
+                        ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => removeIngresoRubro(r)}
+                      className="text-slate-400 hover:text-rose-600 p-1"
+                      title={`Eliminar "${r}"`}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
             {state.config.rubrosIngreso.length === 0 && (
-              <p className="text-slate-400">Sin rubros de ingreso configurados.</p>
+              <p className="text-slate-400">Sin conceptos de ingreso configurados.</p>
             )}
           </div>
         </div>

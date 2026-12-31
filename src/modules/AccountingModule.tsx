@@ -38,6 +38,7 @@ export const AccountingModule: React.FC<Props> = ({ state, applyAction }) => {
   const [monthFilter, setMonthFilter] = useState<string>('');
   const [search, setSearch] = useState('');
   const [originFilter, setOriginFilter] = useState<string>('ALL');
+  const [businessLineId, setBusinessLineId] = useState<string>('ALL');
   const [selectedAccountId, setSelectedAccountId] = useState<string>('ACC-4102');
   const [viewingEntry, setViewingEntry] = useState<JournalEntry | null>(null);
   const [manualModalOpen, setManualModalOpen] = useState(false);
@@ -96,14 +97,28 @@ export const AccountingModule: React.FC<Props> = ({ state, applyAction }) => {
     [accounts, entries, monthFilter]
   );
 
+  const selectedBusinessLine = useMemo(
+    () => state.categories.find((c) => c.id === businessLineId) || null,
+    [state.categories, businessLineId]
+  );
+
+  const lineAccountIds = useMemo(() => {
+    if (!selectedBusinessLine) return undefined;
+    return new Set<string>([
+      selectedBusinessLine.cuentaIngresoId || 'ACC-4101',
+      selectedBusinessLine.cuentaCostoId || 'ACC-5101',
+      selectedBusinessLine.cuentaInventarioId || 'ACC-1103',
+    ]);
+  }, [selectedBusinessLine]);
+
   const incomeStatement = useMemo(
-    () => computeIncomeStatement(accounts, entries, monthFilter || undefined),
-    [accounts, entries, monthFilter]
+    () => computeIncomeStatement(accounts, entries, monthFilter || undefined, lineAccountIds),
+    [accounts, entries, monthFilter, lineAccountIds]
   );
 
   const balanceSheet = useMemo(
-    () => computeBalanceSheet(accounts, entries, monthFilter || undefined),
-    [accounts, entries, monthFilter]
+    () => computeBalanceSheet(accounts, entries, monthFilter || undefined, lineAccountIds),
+    [accounts, entries, monthFilter, lineAccountIds]
   );
 
   // Libro Mayor for selectedAccountId
@@ -579,95 +594,122 @@ export const AccountingModule: React.FC<Props> = ({ state, applyAction }) => {
 
       {/* TAB 4: ESTADOS FINANCIEROS */}
       {subTab === 'estados' && (
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-          {/* Estado de Resultados */}
-          <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-3 text-xs">
-            <div className="border-b border-slate-200 pb-2.5">
-              <h3 className="text-sm font-bold text-slate-900">Estado de Resultados (P&amp;L)</h3>
-              <p className="text-[11px] text-slate-500">
-                {monthFilter ? `Periodo: ${monthFilter}` : 'Acumulado histórico completo'}
-              </p>
+        <div className="space-y-4">
+          <div className="rounded-xl border border-slate-200 bg-white p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="flex items-center gap-2">
+              <span className="font-semibold text-slate-700">Vista de Estados Financieros:</span>
+              <select
+                value={businessLineId}
+                onChange={(e) => setBusinessLineId(e.target.value)}
+                className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-medium text-slate-800"
+              >
+                <option value="ALL">Consolidado (Todo el Negocio)</option>
+                {state.categories.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    Línea: {c.nombre} ({c.prefijoSku})
+                  </option>
+                ))}
+              </select>
             </div>
-            <div className="space-y-1.5">
-              <div className="flex justify-between py-1">
-                <span className="text-slate-600">4101 · Ingresos por Ventas</span>
-                <span className="font-semibold">{formatMoney(incomeStatement.ventas, cur, rate)}</span>
-              </div>
-              <div className="flex justify-between py-1">
-                <span className="text-blue-700 font-medium">4102 · Ingresos por Delivery / Envío</span>
-                <span className="font-semibold text-blue-700">{formatMoney(incomeStatement.delivery, cur, rate)}</span>
-              </div>
-              {incomeStatement.otrosIngresos !== 0 && (
-                <div className="flex justify-between py-1">
-                  <span className="text-slate-600">4201 · Otros Ingresos</span>
-                  <span className="font-semibold">{formatMoney(incomeStatement.otrosIngresos, cur, rate)}</span>
-                </div>
-              )}
-              {incomeStatement.gananciaCambiaria !== 0 && (
-                <div className="flex justify-between py-1">
-                  <span className="text-slate-600">4202 · Ganancia Cambiaria</span>
-                  <span className="font-semibold">{formatMoney(incomeStatement.gananciaCambiaria, cur, rate)}</span>
-                </div>
-              )}
-              {incomeStatement.customIngresos !== 0 && (
-                <div className="flex justify-between py-1">
-                  <span className="text-slate-600">Otros ingresos contables</span>
-                  <span className="font-semibold">{formatMoney(incomeStatement.customIngresos, cur, rate)}</span>
-                </div>
-              )}
-              <div className="flex justify-between border-t border-slate-200 pt-1.5 font-bold text-slate-900">
-                <span>Total Ingresos</span>
-                <span>{formatMoney(incomeStatement.totalIngresos, cur, rate)}</span>
-              </div>
-
-              <div className="flex justify-between py-1 text-rose-700">
-                <span>(-) 5101 · Costo de Ventas (CPP)</span>
-                <span className="font-semibold">-{formatMoney(incomeStatement.costoVentas, cur, rate)}</span>
-              </div>
-              <div className="flex justify-between border-t border-slate-200 pt-1.5 font-bold text-slate-900">
-                <span>Utilidad Bruta</span>
-                <span>{formatMoney(incomeStatement.utilidadBruta, cur, rate)}</span>
-              </div>
-
-              <div className="flex justify-between py-1 text-rose-700">
-                <span>(-) 6101 · Gastos Operativos</span>
-                <span>-{formatMoney(incomeStatement.gastosOperativos, cur, rate)}</span>
-              </div>
-              {incomeStatement.mermasAjustes !== 0 && (
-                <div className="flex justify-between py-1 text-rose-700">
-                  <span>(-) 6102 · Mermas y Ajustes de Inventario</span>
-                  <span>-{formatMoney(incomeStatement.mermasAjustes, cur, rate)}</span>
-                </div>
-              )}
-              {incomeStatement.perdidaCambiaria !== 0 && (
-                <div className="flex justify-between py-1 text-rose-700">
-                  <span>(-) 6201 · Pérdida Cambiaria</span>
-                  <span>-{formatMoney(incomeStatement.perdidaCambiaria, cur, rate)}</span>
-                </div>
-              )}
-              {incomeStatement.customGastos !== 0 && (
-                <div className="flex justify-between py-1 text-rose-700">
-                  <span>(-) Otros gastos contables</span>
-                  <span>-{formatMoney(incomeStatement.customGastos, cur, rate)}</span>
-                </div>
-              )}
-              <div className="flex justify-between border-t-2 border-slate-300 pt-2 text-sm font-bold">
-                <span>Utilidad Neta del Periodo</span>
-                <span className={incomeStatement.utilidadNeta >= 0 ? 'text-emerald-700' : 'text-rose-700'}>
-                  {formatMoney(incomeStatement.utilidadNeta, cur, rate)}
-                </span>
-              </div>
-            </div>
+            {selectedBusinessLine && (
+              <span className="text-[11px] text-[#1E3A8A] font-medium">
+                Mostrando cuentas asignadas a {selectedBusinessLine.nombre}
+              </span>
+            )}
           </div>
 
-          {/* Balance General */}
-          <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-3 text-xs">
-            <div className="border-b border-slate-200 pb-2.5">
-              <h3 className="text-sm font-bold text-slate-900">Balance General (Situación Financiera)</h3>
-              <p className="text-[11px] text-slate-500">
-                {monthFilter ? `Acumulado hasta cierre de ${monthFilter}` : 'Saldos acumulados actuales'}
-              </p>
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+            {/* Estado de Resultados */}
+            <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-3 text-xs">
+              <div className="border-b border-slate-200 pb-2.5">
+                <h3 className="text-sm font-bold text-slate-900">
+                  Estado de Resultados (P&amp;L)
+                  {selectedBusinessLine ? ` · ${selectedBusinessLine.nombre}` : ' · Consolidado'}
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  {monthFilter ? `Periodo: ${monthFilter}` : 'Acumulado histórico completo'}
+                </p>
+              </div>
+              <div className="space-y-1.5">
+                {incomeStatement.ingresosDetalle.length === 0 ? (
+                  <p className="text-slate-400 italic py-1">Sin ingresos registrados en este filtro</p>
+                ) : (
+                  incomeStatement.ingresosDetalle.map((r) => (
+                    <div key={r.account.id} className="flex justify-between py-1">
+                      <span
+                        className={
+                          r.account.codigo === '4102'
+                            ? 'text-blue-700 font-medium'
+                            : 'text-slate-600'
+                        }
+                      >
+                        {r.account.codigo} · {r.account.nombre}
+                      </span>
+                      <span
+                        className={`font-semibold ${
+                          r.account.codigo === '4102' ? 'text-blue-700' : ''
+                        }`}
+                      >
+                        {formatMoney(r.saldoNeto, cur, rate)}
+                      </span>
+                    </div>
+                  ))
+                )}
+                <div className="flex justify-between border-t border-slate-200 pt-1.5 font-bold text-slate-900">
+                  <span>Total Ingresos</span>
+                  <span>{formatMoney(incomeStatement.totalIngresos, cur, rate)}</span>
+                </div>
+
+                {incomeStatement.costosDetalle.length === 0 ? (
+                  <div className="flex justify-between py-1 text-rose-700">
+                    <span>(-) Costo de Ventas (CPP)</span>
+                    <span className="font-semibold">-{formatMoney(0, cur, rate)}</span>
+                  </div>
+                ) : (
+                  incomeStatement.costosDetalle.map((r) => (
+                    <div key={r.account.id} className="flex justify-between py-1 text-rose-700">
+                      <span>(-) {r.account.codigo} · {r.account.nombre}</span>
+                      <span className="font-semibold">-{formatMoney(r.saldoNeto, cur, rate)}</span>
+                    </div>
+                  ))
+                )}
+                <div className="flex justify-between border-t border-slate-200 pt-1.5 font-bold text-slate-900">
+                  <span>Utilidad Bruta</span>
+                  <span>{formatMoney(incomeStatement.utilidadBruta, cur, rate)}</span>
+                </div>
+
+                {incomeStatement.gastosDetalle.map((r) => (
+                  <div key={r.account.id} className="flex justify-between py-1 text-rose-700">
+                    <span>(-) {r.account.codigo} · {r.account.nombre}</span>
+                    <span>-{formatMoney(r.saldoNeto, cur, rate)}</span>
+                  </div>
+                ))}
+                <div className="flex justify-between border-t-2 border-slate-300 pt-2 text-sm font-bold">
+                  <span>
+                    {selectedBusinessLine ? 'Resultado de la Línea' : 'Utilidad Neta del Periodo'}
+                  </span>
+                  <span
+                    className={
+                      incomeStatement.utilidadNeta >= 0 ? 'text-emerald-700' : 'text-rose-700'
+                    }
+                  >
+                    {formatMoney(incomeStatement.utilidadNeta, cur, rate)}
+                  </span>
+                </div>
+              </div>
             </div>
+
+            {/* Balance General */}
+            <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-3 text-xs">
+              <div className="border-b border-slate-200 pb-2.5">
+                <h3 className="text-sm font-bold text-slate-900">
+                  Balance General
+                  {selectedBusinessLine ? ` · ${selectedBusinessLine.nombre}` : ' · Consolidado'}
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  {monthFilter ? `Acumulado hasta cierre de ${monthFilter}` : 'Saldos acumulados actuales'}
+                </p>
+              </div>
             <div className="space-y-3">
               <div>
                 <h4 className="font-bold text-slate-800 uppercase text-[11px] mb-1">Activos</h4>
@@ -724,6 +766,7 @@ export const AccountingModule: React.FC<Props> = ({ state, applyAction }) => {
                 <span>{formatMoney(balanceSheet.totalPasivosYPatrimonio, cur, rate)}</span>
               </div>
             </div>
+          </div>
           </div>
         </div>
       )}

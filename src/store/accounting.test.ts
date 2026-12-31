@@ -138,4 +138,54 @@ describe('Accounting Engine (Partida Doble)', () => {
     expect(delRes.ok).toBe(true);
     expect(delRes.state.journalEntries?.some((j) => j.origenId === payId)).toBe(false);
   });
+
+  it('routes purchases, sales, and COGS to category-specific business line accounts and supports filtered P&L', () => {
+    const demo = createPaletasDemoState();
+    const amazonCat = {
+      ...demo.categories[0],
+      id: 'CAT-AMZ',
+      nombre: 'Artículos Amazon',
+      prefijoSku: 'AMZ',
+      cuentaIngresoId: 'ACC-4103',
+      cuentaCostoId: 'ACC-5102',
+      cuentaInventarioId: 'ACC-1104',
+    };
+    const amazonProd = {
+      ...demo.products[0],
+      id: 'PRD-AMZ-1',
+      sku: 'AMZ-001',
+      nombre: 'Audífonos Amazon',
+      categoriaId: 'CAT-AMZ',
+      costoUnitarioNIO: 200,
+      precioVentaNIO: 450,
+      stockActual: 5,
+    };
+    const state = {
+      ...demo,
+      categories: [...demo.categories, amazonCat],
+      products: [...demo.products, amazonProd],
+    };
+
+    const saleRes = registerSale(state, {
+      fecha: new Date().toISOString(),
+      cliente: 'Cliente Amazon',
+      metodoPago: 'Efectivo',
+      cuentaId: state.accounts[0].id,
+      moneda: 'NIO',
+      descuentoNIO: 0,
+      lineas: [{ productoId: amazonProd.id, cantidad: 2, precioUnitarioNIO: 450 }],
+    });
+    expect(saleRes.ok).toBe(true);
+    const entry = saleRes.state.journalEntries?.[0];
+    expect(entry?.lineas.find((l) => l.cuentaCodigo === '4103')?.haberNIO).toBe(900);
+    expect(entry?.lineas.find((l) => l.cuentaCodigo === '5102')?.debeNIO).toBe(400);
+    expect(entry?.lineas.find((l) => l.cuentaCodigo === '1104')?.haberNIO).toBe(400);
+
+    const accounts = ensureAccountingAccounts(saleRes.state);
+    const lineFilter = new Set(['ACC-4103', 'ACC-5102', 'ACC-1104']);
+    const linePnl = computeIncomeStatement(accounts, saleRes.state.journalEntries || [], undefined, lineFilter);
+    expect(linePnl.totalIngresos).toBe(900);
+    expect(linePnl.costoVentas).toBe(400);
+    expect(linePnl.utilidadBruta).toBe(500);
+  });
 });

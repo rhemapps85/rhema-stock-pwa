@@ -51,6 +51,9 @@ export interface Category {
   permitirVentaSinStock: boolean;
   estado: 'Activa' | 'Inactiva';
   creadoEn: string;
+  cuentaIngresoId?: string;
+  cuentaCostoId?: string;
+  cuentaInventarioId?: string;
 }
 
 export interface Product {
@@ -321,6 +324,7 @@ export interface BusinessConfig {
   modoDemo: boolean;
   rubrosGasto: string[];
   rubrosIngreso: string[];
+  rubroAccountMap?: Record<string, string>;
   equipoAutorizado?: TeamMember[];
   ultimaSincronizacion?: string;
 }

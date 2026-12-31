@@ -2,6 +2,7 @@ import type {
   AccountingAccount,
   AppState,
   CashFlowEntry,
+  Category,
   InventoryMovement,
   JournalEntry,
   JournalLine,
@@ -18,17 +19,23 @@ import { generateId, generateNextDocNumber, round2 } from '../utils/formatters';
 export const DEFAULT_ACCOUNTING_ACCOUNTS: AccountingAccount[] = [
   { id: 'ACC-1101', codigo: '1101', nombre: 'Caja y Bancos', tipo: 'Activo', naturaleza: 'Deudora', sistema: true, activo: true },
   { id: 'ACC-1102', codigo: '1102', nombre: 'Cuentas por Cobrar (Clientes)', tipo: 'Activo', naturaleza: 'Deudora', sistema: true, activo: true },
-  { id: 'ACC-1103', codigo: '1103', nombre: 'Inventario de Mercadería', tipo: 'Activo', naturaleza: 'Deudora', sistema: true, activo: true },
+  { id: 'ACC-1103', codigo: '1103', nombre: 'Inventario de Mercadería (General / Paletas)', tipo: 'Activo', naturaleza: 'Deudora', sistema: true, activo: true },
+  { id: 'ACC-1104', codigo: '1104', nombre: 'Inventario Artículos Amazon', tipo: 'Activo', naturaleza: 'Deudora', sistema: true, activo: true },
+  { id: 'ACC-1105', codigo: '1105', nombre: 'Inventario de Ropa', tipo: 'Activo', naturaleza: 'Deudora', sistema: true, activo: true },
   { id: 'ACC-1201', codigo: '1201', nombre: 'Mobiliario y Equipo', tipo: 'Activo', naturaleza: 'Deudora', sistema: true, activo: true },
   { id: 'ACC-2101', codigo: '2101', nombre: 'Cuentas por Pagar (Proveedores)', tipo: 'Pasivo', naturaleza: 'Acreedora', sistema: true, activo: true },
   { id: 'ACC-2201', codigo: '2201', nombre: 'Préstamos por Pagar', tipo: 'Pasivo', naturaleza: 'Acreedora', sistema: true, activo: true },
   { id: 'ACC-3101', codigo: '3101', nombre: 'Capital y Aportes', tipo: 'Patrimonio', naturaleza: 'Acreedora', sistema: true, activo: true },
   { id: 'ACC-3201', codigo: '3201', nombre: 'Resultados Acumulados', tipo: 'Patrimonio', naturaleza: 'Acreedora', sistema: true, activo: true },
-  { id: 'ACC-4101', codigo: '4101', nombre: 'Ingresos por Ventas', tipo: 'Ingreso', naturaleza: 'Acreedora', sistema: true, activo: true },
+  { id: 'ACC-4101', codigo: '4101', nombre: 'Ingresos por Ventas (General / Paletas)', tipo: 'Ingreso', naturaleza: 'Acreedora', sistema: true, activo: true },
   { id: 'ACC-4102', codigo: '4102', nombre: 'Ingresos por Delivery / Envío', tipo: 'Ingreso', naturaleza: 'Acreedora', sistema: true, activo: true },
+  { id: 'ACC-4103', codigo: '4103', nombre: 'Ventas Artículos Amazon', tipo: 'Ingreso', naturaleza: 'Acreedora', sistema: true, activo: true },
+  { id: 'ACC-4104', codigo: '4104', nombre: 'Ventas de Ropa', tipo: 'Ingreso', naturaleza: 'Acreedora', sistema: true, activo: true },
   { id: 'ACC-4201', codigo: '4201', nombre: 'Otros Ingresos', tipo: 'Ingreso', naturaleza: 'Acreedora', sistema: true, activo: true },
   { id: 'ACC-4202', codigo: '4202', nombre: 'Ganancia Cambiaria', tipo: 'Ingreso', naturaleza: 'Acreedora', sistema: true, activo: true },
-  { id: 'ACC-5101', codigo: '5101', nombre: 'Costo de Ventas (CPP)', tipo: 'Costo', naturaleza: 'Deudora', sistema: true, activo: true },
+  { id: 'ACC-5101', codigo: '5101', nombre: 'Costo de Ventas (General / Paletas)', tipo: 'Costo', naturaleza: 'Deudora', sistema: true, activo: true },
+  { id: 'ACC-5102', codigo: '5102', nombre: 'Costo de Ventas Amazon', tipo: 'Costo', naturaleza: 'Deudora', sistema: true, activo: true },
+  { id: 'ACC-5103', codigo: '5103', nombre: 'Costo de Ventas Ropa', tipo: 'Costo', naturaleza: 'Deudora', sistema: true, activo: true },
   { id: 'ACC-6101', codigo: '6101', nombre: 'Gastos Operativos', tipo: 'Gasto', naturaleza: 'Deudora', sistema: true, activo: true },
   { id: 'ACC-6102', codigo: '6102', nombre: 'Mermas y Ajustes de Inventario', tipo: 'Gasto', naturaleza: 'Deudora', sistema: true, activo: true },
   { id: 'ACC-6201', codigo: '6201', nombre: 'Pérdida Cambiaria', tipo: 'Gasto', naturaleza: 'Deudora', sistema: true, activo: true },
@@ -55,6 +62,20 @@ function resolveAccount(accounts: AccountingAccount[], codigo: string): Accounti
   );
 }
 
+function resolveAccountByIdOrCode(
+  accounts: AccountingAccount[],
+  idOrCode: string | undefined,
+  fallbackCode: string
+): AccountingAccount {
+  if (idOrCode) {
+    const byId = accounts.find((a) => a.id === idOrCode);
+    if (byId) return byId;
+    const byCode = accounts.find((a) => a.codigo === idOrCode);
+    if (byCode) return byCode;
+  }
+  return resolveAccount(accounts, fallbackCode);
+}
+
 function makeLine(
   accounts: AccountingAccount[],
   codigo: string,
@@ -63,6 +84,23 @@ function makeLine(
   nota?: string
 ): JournalLine {
   const acc = resolveAccount(accounts, codigo);
+  return {
+    id: generateId('JLN'),
+    cuentaContableId: acc.id,
+    cuentaCodigo: acc.codigo,
+    cuentaNombre: acc.nombre,
+    debeNIO: round2(debeNIO),
+    haberNIO: round2(haberNIO),
+    ...(nota ? { nota } : {}),
+  };
+}
+
+function makeLineForAccount(
+  acc: AccountingAccount,
+  debeNIO: number,
+  haberNIO: number,
+  nota?: string
+): JournalLine {
   return {
     id: generateId('JLN'),
     cuentaContableId: acc.id,
@@ -117,12 +155,14 @@ function finalizeEntry(params: {
 export function buildSaleJournalEntry(
   accounts: AccountingAccount[],
   sale: Sale,
-  numero: string
+  numero: string,
+  categories: Category[] = []
 ): JournalEntry | null {
   const total = round2(sale.totalNIO);
   const delivery = round2(sale.deliveryNIO || 0);
   const ventasNetas = round2(Math.max(0, total - delivery));
-  const costo = round2(sale.costoTotalNIO || 0);
+  const costoTotal = round2(sale.costoTotalNIO || 0);
+  const catMap = new Map(categories.map((c) => [c.id, c]));
   const lineas: JournalLine[] = [];
 
   if (total > 0) {
@@ -131,17 +171,80 @@ export function buildSaleJournalEntry(
     } else {
       lineas.push(makeLine(accounts, '1101', total, 0, `${sale.metodoPago} · ${sale.cliente}`));
     }
+
     if (ventasNetas > 0) {
-      lineas.push(makeLine(accounts, '4101', 0, ventasNetas, `Venta ${sale.numero}`));
+      const rawSubtotalSum = sale.lineas.reduce((acc, l) => acc + l.subtotalNIO, 0);
+      const revByAcc = new Map<string, { acc: AccountingAccount; amount: number }>();
+      if (sale.lineas.length > 0 && rawSubtotalSum > 0) {
+        for (const l of sale.lineas) {
+          const cat = catMap.get(l.categoriaId);
+          const revAcc = resolveAccountByIdOrCode(accounts, cat?.cuentaIngresoId, '4101');
+          const share = round2((l.subtotalNIO / rawSubtotalSum) * ventasNetas);
+          const existing = revByAcc.get(revAcc.id);
+          if (existing) existing.amount = round2(existing.amount + share);
+          else revByAcc.set(revAcc.id, { acc: revAcc, amount: share });
+        }
+        // Fix rounding drift on revenue lines so sum === ventasNetas
+        const sumRev = round2(Array.from(revByAcc.values()).reduce((a, b) => a + b.amount, 0));
+        const revDiff = round2(ventasNetas - sumRev);
+        const firstRev = Array.from(revByAcc.values())[0];
+        if (firstRev && revDiff !== 0) {
+          firstRev.amount = round2(firstRev.amount + revDiff);
+        }
+        for (const { acc, amount } of revByAcc.values()) {
+          if (amount > 0) {
+            lineas.push(makeLineForAccount(acc, 0, amount, `Venta ${sale.numero}`));
+          }
+        }
+      } else {
+        lineas.push(makeLine(accounts, '4101', 0, ventasNetas, `Venta ${sale.numero}`));
+      }
     }
+
     if (delivery > 0) {
       lineas.push(makeLine(accounts, '4102', 0, delivery, `Delivery ${sale.numero}`));
     }
   }
 
-  if (costo > 0) {
-    lineas.push(makeLine(accounts, '5101', costo, 0, `Costo venta ${sale.numero}`));
-    lineas.push(makeLine(accounts, '1103', 0, costo, `Salida inventario ${sale.numero}`));
+  if (costoTotal > 0) {
+    const rawCogsSum = sale.lineas.reduce(
+      (acc, l) => acc + l.cantidad * l.costoUnitarioNIO,
+      0
+    );
+    if (sale.lineas.length > 0 && rawCogsSum > 0) {
+      const cogsByAcc = new Map<string, { acc: AccountingAccount; amount: number }>();
+      const invByAcc = new Map<string, { acc: AccountingAccount; amount: number }>();
+      for (const l of sale.lineas) {
+        const lineCogs = round2((l.cantidad * l.costoUnitarioNIO / rawCogsSum) * costoTotal);
+        if (lineCogs <= 0) continue;
+        const cat = catMap.get(l.categoriaId);
+        const cogsAcc = resolveAccountByIdOrCode(accounts, cat?.cuentaCostoId, '5101');
+        const invAcc = resolveAccountByIdOrCode(accounts, cat?.cuentaInventarioId, '1103');
+        const eCogs = cogsByAcc.get(cogsAcc.id);
+        if (eCogs) eCogs.amount = round2(eCogs.amount + lineCogs);
+        else cogsByAcc.set(cogsAcc.id, { acc: cogsAcc, amount: lineCogs });
+        const eInv = invByAcc.get(invAcc.id);
+        if (eInv) eInv.amount = round2(eInv.amount + lineCogs);
+        else invByAcc.set(invAcc.id, { acc: invAcc, amount: lineCogs });
+      }
+      const sumCogs = round2(Array.from(cogsByAcc.values()).reduce((a, b) => a + b.amount, 0));
+      const cogsDiff = round2(costoTotal - sumCogs);
+      const firstCogs = Array.from(cogsByAcc.values())[0];
+      const firstInv = Array.from(invByAcc.values())[0];
+      if (firstCogs && firstInv && cogsDiff !== 0) {
+        firstCogs.amount = round2(firstCogs.amount + cogsDiff);
+        firstInv.amount = round2(firstInv.amount + cogsDiff);
+      }
+      for (const { acc, amount } of cogsByAcc.values()) {
+        if (amount > 0) lineas.push(makeLineForAccount(acc, amount, 0, `Costo venta ${sale.numero}`));
+      }
+      for (const { acc, amount } of invByAcc.values()) {
+        if (amount > 0) lineas.push(makeLineForAccount(acc, 0, amount, `Salida inventario ${sale.numero}`));
+      }
+    } else {
+      lineas.push(makeLine(accounts, '5101', costoTotal, 0, `Costo venta ${sale.numero}`));
+      lineas.push(makeLine(accounts, '1103', 0, costoTotal, `Salida inventario ${sale.numero}`));
+    }
   }
 
   return finalizeEntry({
@@ -159,16 +262,45 @@ export function buildSaleJournalEntry(
 export function buildPurchaseJournalEntry(
   accounts: AccountingAccount[],
   purchase: Purchase,
-  numero: string
+  numero: string,
+  categories: Category[] = []
 ): JournalEntry | null {
   const total = round2(purchase.totalNIO);
   if (total <= 0) return null;
-  const lineas: JournalLine[] = [
-    makeLine(accounts, '1103', total, 0, `Entrada compra ${purchase.numero}`),
+  const catMap = new Map(categories.map((c) => [c.id, c]));
+  const lineas: JournalLine[] = [];
+
+  const rawLinesSum = purchase.lineas.reduce((acc, l) => acc + l.subtotalNIO, 0);
+  if (purchase.lineas.length > 0 && rawLinesSum > 0) {
+    const invByAcc = new Map<string, { acc: AccountingAccount; amount: number }>();
+    for (const l of purchase.lineas) {
+      const cat = catMap.get(l.categoriaId);
+      const invAcc = resolveAccountByIdOrCode(accounts, cat?.cuentaInventarioId, '1103');
+      const share = round2((l.subtotalNIO / rawLinesSum) * total);
+      const existing = invByAcc.get(invAcc.id);
+      if (existing) existing.amount = round2(existing.amount + share);
+      else invByAcc.set(invAcc.id, { acc: invAcc, amount: share });
+    }
+    const sumInv = round2(Array.from(invByAcc.values()).reduce((a, b) => a + b.amount, 0));
+    const invDiff = round2(total - sumInv);
+    const firstInv = Array.from(invByAcc.values())[0];
+    if (firstInv && invDiff !== 0) {
+      firstInv.amount = round2(firstInv.amount + invDiff);
+    }
+    for (const { acc, amount } of invByAcc.values()) {
+      if (amount > 0) {
+        lineas.push(makeLineForAccount(acc, amount, 0, `Entrada compra ${purchase.numero}`));
+      }
+    }
+  } else {
+    lineas.push(makeLine(accounts, '1103', total, 0, `Entrada compra ${purchase.numero}`));
+  }
+
+  lineas.push(
     purchase.metodoPago === 'Crédito'
       ? makeLine(accounts, '2101', 0, total, `CxP ${purchase.proveedor}`)
-      : makeLine(accounts, '1101', 0, total, `${purchase.metodoPago} · ${purchase.proveedor}`),
-  ];
+      : makeLine(accounts, '1101', 0, total, `${purchase.metodoPago} · ${purchase.proveedor}`)
+  );
 
   return finalizeEntry({
     numero,
@@ -259,23 +391,27 @@ export function buildPayablePaymentJournalEntry(
 export function buildManualCashFlowJournalEntry(
   accounts: AccountingAccount[],
   entry: CashFlowEntry,
-  numero: string
+  numero: string,
+  rubroAccountMap: Record<string, string> = {}
 ): JournalEntry | null {
   const monto = round2(entry.montoNIO);
   if (monto <= 0) return null;
   const lineas: JournalLine[] = [];
+  const mappedAccId = rubroAccountMap[entry.rubro];
 
   if (entry.tipo === 'TRANSFERENCIA') {
     lineas.push(makeLine(accounts, '1101', monto, 0, `Entrada transferencia (${entry.cuentaDestinoId || ''})`));
     lineas.push(makeLine(accounts, '1101', 0, monto, `Salida transferencia (${entry.cuentaOrigenId || ''})`));
   } else if (entry.tipo === 'INGRESO') {
     const lowerRubro = entry.rubro.toLowerCase();
-    const creditCode =
+    const fallbackCode =
       lowerRubro.includes('aporte') || lowerRubro.includes('capital') ? '3101' : '4201';
+    const creditAcc = resolveAccountByIdOrCode(accounts, mappedAccId, fallbackCode);
     lineas.push(makeLine(accounts, '1101', monto, 0, entry.rubro));
-    lineas.push(makeLine(accounts, creditCode, 0, monto, entry.rubro));
+    lineas.push(makeLineForAccount(creditAcc, 0, monto, entry.rubro));
   } else {
-    lineas.push(makeLine(accounts, '6101', monto, 0, entry.rubro));
+    const debitAcc = resolveAccountByIdOrCode(accounts, mappedAccId, '6101');
+    lineas.push(makeLineForAccount(debitAcc, monto, 0, entry.rubro));
     lineas.push(makeLine(accounts, '1101', 0, monto, entry.rubro));
   }
 
@@ -295,21 +431,25 @@ export function buildInventoryAdjustmentJournalEntry(
   accounts: AccountingAccount[],
   movement: InventoryMovement,
   tasaCambio: number,
-  numero: string
+  numero: string,
+  categories: Category[] = []
 ): JournalEntry | null {
   if (movement.referenciaTipo !== 'Ajuste') return null;
   const monto = round2(Math.abs(movement.cantidad) * movement.costoUnitarioNIO);
   if (monto <= 0) return null;
 
+  const cat = categories.find((c) => c.id === movement.categoriaId);
+  const invAcc = resolveAccountByIdOrCode(accounts, cat?.cuentaInventarioId, '1103');
+
   const lineas: JournalLine[] =
     movement.cantidad > 0
       ? [
-          makeLine(accounts, '1103', monto, 0, movement.productoNombre),
+          makeLineForAccount(invAcc, monto, 0, movement.productoNombre),
           makeLine(accounts, '6102', 0, monto, movement.notas || 'Ajuste positivo'),
         ]
       : [
           makeLine(accounts, '6102', monto, 0, movement.notas || 'Ajuste negativo'),
-          makeLine(accounts, '1103', 0, monto, movement.productoNombre),
+          makeLineForAccount(invAcc, 0, monto, movement.productoNombre),
         ];
 
   return finalizeEntry({
@@ -440,12 +580,15 @@ export function rebuildAllJournalEntries(state: AppState): JournalEntry[] {
   let seq = 1;
   const nextNum = () => `AST-${String(seq++).padStart(4, '0')}`;
 
+  const cats = state.categories || [];
+  const rubroMap = state.config.rubroAccountMap || {};
+
   for (const s of state.sales) {
-    const e = buildSaleJournalEntry(accounts, s, nextNum());
+    const e = buildSaleJournalEntry(accounts, s, nextNum(), cats);
     if (e) rawEntries.push(e);
   }
   for (const p of state.purchases) {
-    const e = buildPurchaseJournalEntry(accounts, p, nextNum());
+    const e = buildPurchaseJournalEntry(accounts, p, nextNum(), cats);
     if (e) rawEntries.push(e);
   }
   for (const r of state.receivables) {
@@ -474,13 +617,13 @@ export function rebuildAllJournalEntries(state: AppState): JournalEntry[] {
   }
   for (const cf of state.cashFlow) {
     if (!cf.referenciaTipo || cf.referenciaTipo === 'Manual' || cf.referenciaTipo === 'Transferencia') {
-      const e = buildManualCashFlowJournalEntry(accounts, cf, nextNum());
+      const e = buildManualCashFlowJournalEntry(accounts, cf, nextNum(), rubroMap);
       if (e) rawEntries.push(e);
     }
   }
   for (const mv of state.movements) {
     if (mv.referenciaTipo === 'Ajuste') {
-      const e = buildInventoryAdjustmentJournalEntry(accounts, mv, state.config.tasaCambio, nextNum());
+      const e = buildInventoryAdjustmentJournalEntry(accounts, mv, state.config.tasaCambio, nextNum(), cats);
       if (e) rawEntries.push(e);
     }
   }
@@ -569,32 +712,40 @@ export function computeTrialBalance(
 export function computeIncomeStatement(
   accounts: AccountingAccount[],
   entries: JournalEntry[],
-  monthFilter?: string
+  monthFilter?: string,
+  accountIdsFilter?: Set<string>
 ) {
-  const { rows } = computeTrialBalance(accounts, entries, monthFilter);
+  const { rows: allRows } = computeTrialBalance(accounts, entries, monthFilter);
+  const rows = accountIdsFilter
+    ? allRows.filter((r) => accountIdsFilter.has(r.account.id))
+    : allRows;
   const byCode = (code: string) => rows.find((r) => r.account.codigo === code)?.saldoNeto || 0;
+
+  const ingresosDetalle = rows.filter(
+    (r) => r.account.tipo === 'Ingreso' && (r.debeMov !== 0 || r.haberMov !== 0)
+  );
+  const costosDetalle = rows.filter(
+    (r) => r.account.tipo === 'Costo' && (r.debeMov !== 0 || r.haberMov !== 0)
+  );
+  const gastosDetalle = rows.filter(
+    (r) => r.account.tipo === 'Gasto' && (r.debeMov !== 0 || r.haberMov !== 0)
+  );
 
   const ventas = byCode('4101');
   const delivery = byCode('4102');
   const otrosIngresos = byCode('4201');
   const gananciaCambiaria = byCode('4202');
   const customIngresos = round2(
-    rows
-      .filter(
-        (r) =>
-          r.account.tipo === 'Ingreso' &&
-          !['4101', '4102', '4201', '4202'].includes(r.account.codigo)
-      )
+    ingresosDetalle
+      .filter((r) => !['4101', '4102', '4201', '4202'].includes(r.account.codigo))
       .reduce((acc, r) => acc + r.saldoNeto, 0)
   );
   const totalIngresos = round2(
-    ventas + delivery + otrosIngresos + gananciaCambiaria + customIngresos
+    ingresosDetalle.reduce((acc, r) => acc + r.saldoNeto, 0)
   );
 
   const costoVentas = round2(
-    rows
-      .filter((r) => r.account.tipo === 'Costo')
-      .reduce((acc, r) => acc + r.saldoNeto, 0)
+    costosDetalle.reduce((acc, r) => acc + r.saldoNeto, 0)
   );
   const utilidadBruta = round2(totalIngresos - costoVentas);
 
@@ -602,20 +753,19 @@ export function computeIncomeStatement(
   const mermasAjustes = byCode('6102');
   const perdidaCambiaria = byCode('6201');
   const customGastos = round2(
-    rows
-      .filter(
-        (r) =>
-          r.account.tipo === 'Gasto' &&
-          !['6101', '6102', '6201'].includes(r.account.codigo)
-      )
+    gastosDetalle
+      .filter((r) => !['6101', '6102', '6201'].includes(r.account.codigo))
       .reduce((acc, r) => acc + r.saldoNeto, 0)
   );
   const totalGastos = round2(
-    gastosOperativos + mermasAjustes + perdidaCambiaria + customGastos
+    gastosDetalle.reduce((acc, r) => acc + r.saldoNeto, 0)
   );
   const utilidadNeta = round2(utilidadBruta - totalGastos);
 
   return {
+    ingresosDetalle,
+    costosDetalle,
+    gastosDetalle,
     ventas,
     delivery,
     otrosIngresos,
@@ -636,18 +786,27 @@ export function computeIncomeStatement(
 export function computeBalanceSheet(
   accounts: AccountingAccount[],
   entries: JournalEntry[],
-  upToMonth?: string
+  upToMonth?: string,
+  accountIdsFilter?: Set<string>
 ) {
   const filteredEntries = upToMonth
     ? entries.filter((e) => e.fecha.slice(0, 7) <= upToMonth)
     : entries;
 
-  const { rows } = computeTrialBalance(accounts, filteredEntries);
+  const { rows: allRows } = computeTrialBalance(accounts, filteredEntries);
+  const rows = accountIdsFilter
+    ? allRows.filter((r) => accountIdsFilter.has(r.account.id))
+    : allRows;
   const activos = rows.filter((r) => r.account.tipo === 'Activo' && (r.debeMov !== 0 || r.haberMov !== 0));
   const pasivos = rows.filter((r) => r.account.tipo === 'Pasivo' && (r.debeMov !== 0 || r.haberMov !== 0));
   const patrimonio = rows.filter((r) => r.account.tipo === 'Patrimonio' && (r.debeMov !== 0 || r.haberMov !== 0));
 
-  const { utilidadNeta: utilidadEjercicio } = computeIncomeStatement(accounts, filteredEntries);
+  const { utilidadNeta: utilidadEjercicio } = computeIncomeStatement(
+    accounts,
+    filteredEntries,
+    undefined,
+    accountIdsFilter
+  );
   const totalActivos = round2(activos.reduce((acc, r) => acc + r.saldoNeto, 0));
   const totalPasivos = round2(pasivos.reduce((acc, r) => acc + r.saldoNeto, 0));
   const totalPatrimonioBase = round2(patrimonio.reduce((acc, r) => acc + r.saldoNeto, 0));
