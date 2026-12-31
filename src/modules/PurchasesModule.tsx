@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Edit2, Eye, ImagePlus, Plus, ShoppingBag, Trash2 } from 'lucide-react';
 import { Modal } from '../components/ui/Modal';
 import {
@@ -16,9 +16,16 @@ import { compressImageFile } from '../utils/imageUtils';
 interface Props {
   state: AppState;
   applyAction: (fn: (prev: AppState) => ActionResult, msg?: string) => boolean;
+  purchaseToEdit?: Purchase | null;
+  onClearPurchaseToEdit?: () => void;
 }
 
-export const PurchasesModule: React.FC<Props> = ({ state, applyAction }) => {
+export const PurchasesModule: React.FC<Props> = ({
+  state,
+  applyAction,
+  purchaseToEdit,
+  onClearPurchaseToEdit,
+}) => {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingPurchase, setEditingPurchase] = useState<Purchase | null>(null);
   const [viewingPurchase, setViewingPurchase] = useState<Purchase | null>(null);
@@ -117,6 +124,14 @@ export const PurchasesModule: React.FC<Props> = ({ state, applyAction }) => {
     );
     setModalOpen(true);
   };
+
+  useEffect(() => {
+    if (purchaseToEdit) {
+      openEditPurchase(purchaseToEdit);
+      onClearPurchaseToEdit?.();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [purchaseToEdit]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();

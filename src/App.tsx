@@ -35,7 +35,7 @@ import { SalesHistoryModule } from './modules/SalesHistoryModule';
 import { SalesPosModule } from './modules/SalesPosModule';
 import { SettingsAuditModule } from './modules/SettingsAuditModule';
 import { useAppStore } from './store/useAppStore';
-import type { Sale } from './types/domain';
+import type { Purchase, Sale } from './types/domain';
 import {
   applyFontScale,
   FONT_SCALE_OPTIONS,
@@ -93,6 +93,7 @@ export function App() {
     return 'dashboard';
   });
   const [saleToEdit, setSaleToEdit] = useState<Sale | null>(null);
+  const [purchaseToEdit, setPurchaseToEdit] = useState<Purchase | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [fontScale, setFontScale] = useState<FontScale>(() => loadFontScale());
@@ -429,10 +430,30 @@ export function App() {
             />
           )}
           {activeTab === 'inventory' && <InventoryModule state={state} applyAction={applyAction} />}
-          {activeTab === 'purchases' && <PurchasesModule state={state} applyAction={applyAction} />}
+          {activeTab === 'purchases' && (
+            <PurchasesModule
+              state={state}
+              applyAction={applyAction}
+              purchaseToEdit={purchaseToEdit}
+              onClearPurchaseToEdit={() => setPurchaseToEdit(null)}
+            />
+          )}
           {activeTab === 'orders' && <OrdersModule state={state} applyAction={applyAction} />}
           {activeTab === 'contacts' && <ContactsModule state={state} applyAction={applyAction} />}
-          {activeTab === 'cashflow' && <CashFlowModule state={state} applyAction={applyAction} />}
+          {activeTab === 'cashflow' && (
+            <CashFlowModule
+              state={state}
+              applyAction={applyAction}
+              onEditSale={(s) => {
+                setSaleToEdit(s);
+                setActiveTab('pos');
+              }}
+              onEditPurchase={(p) => {
+                setPurchaseToEdit(p);
+                setActiveTab('purchases');
+              }}
+            />
+          )}
           {activeTab === 'cxc' && (
             <ReceivablesPayablesModule mode="cxc" state={state} applyAction={applyAction} />
           )}

@@ -1,7 +1,11 @@
 import React, { useState } from 'react';
-import { ArrowLeftRight, Edit2, Landmark, Lock, Plus, Trash2, Unlock } from 'lucide-react';
+import { ArrowLeftRight, Edit2, Eye, Landmark, Lock, Plus, Trash2, Unlock } from 'lucide-react';
 import { Modal } from '../components/ui/Modal';
 import {
+  cancelPayablePayment,
+  cancelPurchase,
+  cancelReceivablePayment,
+  cancelSale,
   closeMonth,
   deleteManualCashFlow,
   registerAccountTransfer,
@@ -11,15 +15,18 @@ import {
   upsertAccount,
 } from '../store/engine';
 import type { ActionResult } from '../store/engine';
-import type { AccountFund, AppState, CashFlowEntry, CurrencyCode } from '../types/domain';
+import type { AccountFund, AppState, CashFlowEntry, CurrencyCode, Purchase, Sale } from '../types/domain';
 import { formatDateTimeNI, formatMoney } from '../utils/formatters';
 
 interface Props {
   state: AppState;
   applyAction: (fn: (prev: AppState) => ActionResult, msg?: string) => boolean;
+  onEditSale?: (sale: Sale) => void;
+  onEditPurchase?: (purchase: Purchase) => void;
 }
 
-export const CashFlowModule: React.FC<Props> = ({ state, applyAction }) => {
+export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale, onEditPurchase }) => {
+  const [viewingEntry, setViewingEntry] = useState<CashFlowEntry | null>(null);
   const [flowModalOpen, setFlowModalOpen] = useState(false);
   const [editingFlowId, setEditingFlowId] = useState<string | null>(null);
 
@@ -311,7 +318,11 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction }) => {
               {filteredFlow.map((c) => {
                 const isManual = !c.referenciaTipo || c.referenciaTipo === 'Manual';
                 return (
-                  <tr key={c.id} className="hover:bg-slate-50/70">
+                  <tr
+                    key={c.id}
+                    onClick={() => setViewingEntry(c)}
+                    className="cursor-pointer hover:bg-blue-50/40 transition-colors"
+                  >
                     <td className="py-2.5 px-4 text-slate-600">{formatDateTimeNI(c.fecha)}</td>
                     <td className="py-2.5 px-4">
                       <span
@@ -354,7 +365,10 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction }) => {
                           {isManual && (
                             <button
                               type="button"
-                              onClick={() => openEditFlow(c)}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openEditFlow(c);
+                              }}
                               className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
                               title="Editar movimiento manual"
                             >
@@ -363,7 +377,8 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction }) => {
                           )}
                           <button
                             type="button"
-                            onClick={() => {
+                            onClick={(e) => {
+                              e.stopPropagation();
                               if (
                                 window.confirm(
                                   `¿Anular el movimiento "${c.descripcion}"? Se revertirá su impacto en la(s) cuenta(s).`
@@ -382,12 +397,17 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction }) => {
                           </button>
                         </div>
                       ) : (
-                        <span
-                          className="text-[10px] text-slate-400"
-                          title={`Vinculado a ${c.referenciaTipo} ${c.referenciaId || ''}`}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setViewingEntry(c);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
+                          title={`Ver detalle de ${c.referenciaTipo} ${c.referenciaId || ''}`}
                         >
-                          Auto ({c.referenciaTipo})
-                        </span>
+                          <Eye className="h-3 w-3" /> {c.referenciaTipo}
+                        </button>
                       )}
                     </td>
                   </tr>
@@ -845,6 +865,470 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction }) => {
             </button>
           </div>
         </form>
+      </Modal>
+
+      {/* Modal: Detalle del Movimiento y Registro Origen */}
+      <Modal
+        open={Boolean(viewingEntry)}
+        onClose={() => setViewingEntry(null)}
+        title={
+          viewingEntry
+            ? `Detalle de Movimiento · ${viewingEntry.referenciaTipo || 'Manual'}`
+            : 'Detalle de Movimiento'
+        }
+        maxWidth="max-w-3xl"
+      >
+        {viewingEntry && (() => {
+          const refType = viewingEntry.referenciaTipo || 'Manual';
+          const refId = viewingEntry.referenciaId;
+          const linkedSale =
+            refType === 'Venta' && refId
+              ? state.sales.find((s) => s.id === refId)
+              : undefined;
+          const linkedPurchase =
+            refType === 'Compra' && refId
+              ? state.purchases.find((p) => p.id === refId)
+              : undefined;
+          const linkedRecPayment =
+            refType === 'Pago_CxC' && refId
+              ? state.receivablePayments.find((rp) => rp.id === refId)
+              : undefined;
+          const linkedReceivable = linkedRecPayment
+            ? state.receivables.find((r) => r.id === linkedRecPayment.cxcId)
+            : undefined;
+          const linkedPayPayment =
+            refType === 'Pago_CxP' && refId
+              ? state.payablePayments.find((pp) => pp.id === refId)
+              : undefined;
+          const linkedPayable = linkedPayPayment
+            ? state.payables.find((p) => p.id === linkedPayPayment.cxpId)
+            : undefined;
+
+          const accOrigen = viewingEntry.cuentaOrigenId
+            ? state.accounts.find((a) => a.id === viewingEntry.cuentaOrigenId)
+            : undefined;
+          const accDestino = viewingEntry.cuentaDestinoId
+            ? state.accounts.find((a) => a.id === viewingEntry.cuentaDestinoId)
+            : undefined;
+
+          const canEdit =
+            (refType === 'Manual' || !viewingEntry.referenciaTipo) ||
+            (refType === 'Venta' && Boolean(linkedSale) && Boolean(onEditSale)) ||
+            (refType === 'Compra' && Boolean(linkedPurchase) && Boolean(onEditPurchase));
+
+          const handleEditSource = () => {
+            if (refType === 'Venta' && linkedSale && onEditSale) {
+              setViewingEntry(null);
+              onEditSale(linkedSale);
+              return;
+            }
+            if (refType === 'Compra' && linkedPurchase && onEditPurchase) {
+              setViewingEntry(null);
+              onEditPurchase(linkedPurchase);
+              return;
+            }
+            if (refType === 'Manual' || !viewingEntry.referenciaTipo) {
+              const entry = viewingEntry;
+              setViewingEntry(null);
+              openEditFlow(entry);
+            }
+          };
+
+          const handleCancelSource = () => {
+            if (refType === 'Venta') {
+              if (!linkedSale) {
+                window.alert('La venta vinculada ya no se encuentra en el sistema.');
+                return;
+              }
+              if (
+                window.confirm(
+                  `¿Anular la venta ${linkedSale.numero} (${linkedSale.cliente})? Se revertirá el inventario, cuentas por cobrar y los movimientos de caja (incluyendo delivery si aplica).`
+                )
+              ) {
+                const ok = applyAction(
+                  (prev) => cancelSale(prev, linkedSale.id),
+                  `Venta ${linkedSale.numero} anulada y revertida.`
+                );
+                if (ok) setViewingEntry(null);
+              }
+              return;
+            }
+            if (refType === 'Compra') {
+              if (!linkedPurchase) {
+                window.alert('La compra vinculada ya no se encuentra en el sistema.');
+                return;
+              }
+              if (
+                window.confirm(
+                  `¿Anular la compra ${linkedPurchase.numero} (${linkedPurchase.proveedor})? Se revertirá el stock, el costo promedio ponderado (CPP), cuentas por pagar y el egreso de caja.`
+                )
+              ) {
+                const ok = applyAction(
+                  (prev) => cancelPurchase(prev, linkedPurchase.id),
+                  `Compra ${linkedPurchase.numero} anulada y revertida.`
+                );
+                if (ok) setViewingEntry(null);
+              }
+              return;
+            }
+            if (refType === 'Pago_CxC') {
+              if (!linkedRecPayment) {
+                window.alert('El abono de CxC vinculado ya no se encuentra en el sistema.');
+                return;
+              }
+              if (
+                window.confirm(
+                  `¿Anular este abono de CxC (${linkedReceivable?.ventaNumero || linkedRecPayment.cxcId})? Se restaurará el saldo pendiente del cliente y se revertirá el ingreso en caja.`
+                )
+              ) {
+                const ok = applyAction(
+                  (prev) => cancelReceivablePayment(prev, linkedRecPayment.id),
+                  'Abono de CxC anulado y revertido.'
+                );
+                if (ok) setViewingEntry(null);
+              }
+              return;
+            }
+            if (refType === 'Pago_CxP') {
+              if (!linkedPayPayment) {
+                window.alert('El abono de CxP vinculado ya no se encuentra en el sistema.');
+                return;
+              }
+              if (
+                window.confirm(
+                  `¿Anular este abono de CxP (${linkedPayable?.compraNumero || linkedPayPayment.cxpId})? Se restaurará el saldo pendiente al proveedor y se revertirá el egreso en caja.`
+                )
+              ) {
+                const ok = applyAction(
+                  (prev) => cancelPayablePayment(prev, linkedPayPayment.id),
+                  'Abono de CxP anulado y revertido.'
+                );
+                if (ok) setViewingEntry(null);
+              }
+              return;
+            }
+            if (
+              window.confirm(
+                `¿Anular el movimiento "${viewingEntry.descripcion}"? Se revertirá su impacto en la(s) cuenta(s).`
+              )
+            ) {
+              const ok = applyAction(
+                (prev) => deleteManualCashFlow(prev, viewingEntry.id),
+                'Movimiento anulado y saldo revertido.'
+              );
+              if (ok) setViewingEntry(null);
+            }
+          };
+
+          return (
+            <div className="space-y-4 text-xs">
+              {/* Resumen del movimiento en Caja */}
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
+                <div>
+                  <span className="text-[10px] uppercase text-slate-500">Fecha</span>
+                  <p className="font-semibold text-slate-800">{formatDateTimeNI(viewingEntry.fecha)}</p>
+                </div>
+                <div>
+                  <span className="text-[10px] uppercase text-slate-500">Naturaleza / Rubro</span>
+                  <p className="font-semibold text-slate-800">
+                    {viewingEntry.naturaleza} · {viewingEntry.rubro}
+                  </p>
+                </div>
+                <div>
+                  <span className="text-[10px] uppercase text-slate-500">Monto</span>
+                  <p
+                    className={`font-bold ${
+                      viewingEntry.tipo === 'INGRESO'
+                        ? 'text-emerald-700'
+                        : viewingEntry.tipo === 'EGRESO'
+                          ? 'text-rose-700'
+                          : 'text-slate-800'
+                    }`}
+                  >
+                    {viewingEntry.tipo === 'EGRESO' ? '-' : viewingEntry.tipo === 'INGRESO' ? '+' : ''}
+                    {formatMoney(viewingEntry.montoNIO, cur, rate)}
+                    {viewingEntry.monedaOriginal !== cur && (
+                      <span className="ml-1 text-[10px] font-normal text-slate-500">
+                        ({viewingEntry.monedaOriginal} {viewingEntry.montoOriginal.toFixed(2)} @ {viewingEntry.tasaCambio})
+                      </span>
+                    )}
+                  </p>
+                </div>
+                <div>
+                  <span className="text-[10px] uppercase text-slate-500">Cuenta(s)</span>
+                  <p className="font-medium text-slate-700">
+                    {accOrigen && accDestino
+                      ? `${accOrigen.nombre} → ${accDestino.nombre}`
+                      : accDestino?.nombre || accOrigen?.nombre || '—'}
+                  </p>
+                </div>
+                <div>
+                  <span className="text-[10px] uppercase text-slate-500">Comprobante</span>
+                  <p className="font-medium text-slate-700">{viewingEntry.comprobante || '—'}</p>
+                </div>
+                <div>
+                  <span className="text-[10px] uppercase text-slate-500">Usuario</span>
+                  <p className="font-medium text-slate-700">{viewingEntry.usuario}</p>
+                </div>
+                <div className="col-span-2 sm:col-span-3">
+                  <span className="text-[10px] uppercase text-slate-500">Descripción</span>
+                  <p className="font-medium text-slate-800">{viewingEntry.descripcion}</p>
+                </div>
+              </div>
+
+              {/* Información del registro que alimentó el movimiento */}
+              {refType === 'Venta' && (
+                <div className="rounded-lg border border-slate-200 p-3 space-y-2.5">
+                  <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                    <h4 className="font-semibold text-slate-900">
+                      Venta Origen {linkedSale ? `· ${linkedSale.numero}` : ''}
+                    </h4>
+                    {linkedSale && (
+                      <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                        {linkedSale.metodoPago} · {linkedSale.estadoPago}
+                      </span>
+                    )}
+                  </div>
+                  {linkedSale ? (
+                    <>
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-[11px]">
+                        <div>
+                          <span className="text-slate-500">Cliente:</span>{' '}
+                          <span className="font-medium text-slate-800">{linkedSale.cliente}</span>
+                        </div>
+                        <div>
+                          <span className="text-slate-500">Fecha venta:</span>{' '}
+                          <span className="font-medium text-slate-800">{formatDateTimeNI(linkedSale.fecha)}</span>
+                        </div>
+                        <div>
+                          <span className="text-slate-500">Tasa:</span>{' '}
+                          <span className="font-medium text-slate-800">C$ {linkedSale.tasaCambio}</span>
+                        </div>
+                      </div>
+                      <div className="overflow-x-auto rounded border border-slate-100">
+                        <table className="w-full text-left text-[11px]">
+                          <thead className="bg-slate-50 text-slate-500">
+                            <tr>
+                              <th className="py-1.5 px-2.5">Producto</th>
+                              <th className="py-1.5 px-2.5 text-right">Cant.</th>
+                              <th className="py-1.5 px-2.5 text-right">Precio</th>
+                              <th className="py-1.5 px-2.5 text-right">Subtotal</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {linkedSale.lineas.map((l) => (
+                              <tr key={l.id}>
+                                <td className="py-1.5 px-2.5 font-medium text-slate-800">{l.productoNombre}</td>
+                                <td className="py-1.5 px-2.5 text-right">{l.cantidad}</td>
+                                <td className="py-1.5 px-2.5 text-right">{formatMoney(l.precioUnitarioNIO, cur, rate)}</td>
+                                <td className="py-1.5 px-2.5 text-right font-semibold">{formatMoney(l.subtotalNIO, cur, rate)}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                      <div className="flex flex-wrap justify-end gap-4 pt-1 text-[11px]">
+                        <span>Subtotal: <strong>{formatMoney(linkedSale.subtotalNIO, cur, rate)}</strong></span>
+                        {linkedSale.descuentoNIO > 0 && (
+                          <span className="text-rose-600">Descuento: -{formatMoney(linkedSale.descuentoNIO, cur, rate)}</span>
+                        )}
+                        {(linkedSale.deliveryNIO || 0) > 0 && (
+                          <span className="text-blue-700">
+                            Delivery: +{formatMoney(linkedSale.deliveryNIO || 0, cur, rate)}
+                            {linkedSale.deliveryDireccion ? ` (${linkedSale.deliveryDireccion})` : ''}
+                          </span>
+                        )}
+                        <span className="text-slate-900">
+                          Total Venta: <strong>{formatMoney(linkedSale.totalNIO, cur, rate)}</strong>
+                        </span>
+                      </div>
+                    </>
+                  ) : (
+                    <p className="text-slate-500">La venta vinculada ({refId}) ya no existe.</p>
+                  )}
+                </div>
+              )}
+
+              {refType === 'Compra' && (
+                <div className="rounded-lg border border-slate-200 p-3 space-y-2.5">
+                  <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                    <h4 className="font-semibold text-slate-900">
+                      Compra Origen {linkedPurchase ? `· ${linkedPurchase.numero}` : ''}
+                    </h4>
+                    {linkedPurchase && (
+                      <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                        {linkedPurchase.metodoPago} · {linkedPurchase.estadoPago}
+                      </span>
+                    )}
+                  </div>
+                  {linkedPurchase ? (
+                    <>
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-[11px]">
+                        <div>
+                          <span className="text-slate-500">Proveedor:</span>{' '}
+                          <span className="font-medium text-slate-800">{linkedPurchase.proveedor}</span>
+                        </div>
+                        <div>
+                          <span className="text-slate-500">Fecha compra:</span>{' '}
+                          <span className="font-medium text-slate-800">{formatDateTimeNI(linkedPurchase.fecha)}</span>
+                        </div>
+                        <div>
+                          <span className="text-slate-500">Tasa:</span>{' '}
+                          <span className="font-medium text-slate-800">C$ {linkedPurchase.tasaCambio}</span>
+                        </div>
+                      </div>
+                      <div className="overflow-x-auto rounded border border-slate-100">
+                        <table className="w-full text-left text-[11px]">
+                          <thead className="bg-slate-50 text-slate-500">
+                            <tr>
+                              <th className="py-1.5 px-2.5">Producto</th>
+                              <th className="py-1.5 px-2.5 text-right">Cant.</th>
+                              <th className="py-1.5 px-2.5 text-right">Costo Unit.</th>
+                              <th className="py-1.5 px-2.5 text-right">Subtotal</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {linkedPurchase.lineas.map((l) => (
+                              <tr key={l.id}>
+                                <td className="py-1.5 px-2.5 font-medium text-slate-800">{l.productoNombre}</td>
+                                <td className="py-1.5 px-2.5 text-right">{l.cantidad}</td>
+                                <td className="py-1.5 px-2.5 text-right">{formatMoney(l.costoUnitarioNIO, cur, rate)}</td>
+                                <td className="py-1.5 px-2.5 text-right font-semibold">{formatMoney(l.subtotalNIO, cur, rate)}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                      <div className="flex flex-wrap justify-end gap-4 pt-1 text-[11px]">
+                        {(linkedPurchase.gastosAdicionalesNIO || 0) > 0 && (
+                          <span className="text-slate-600">
+                            Gastos adicionales: <strong>{formatMoney(linkedPurchase.gastosAdicionalesNIO || 0, cur, rate)}</strong>
+                          </span>
+                        )}
+                        <span className="text-slate-900">
+                          Total Compra: <strong>{formatMoney(linkedPurchase.totalNIO, cur, rate)}</strong>
+                        </span>
+                      </div>
+                    </>
+                  ) : (
+                    <p className="text-slate-500">La compra vinculada ({refId}) ya no existe.</p>
+                  )}
+                </div>
+              )}
+
+              {refType === 'Pago_CxC' && (
+                <div className="rounded-lg border border-slate-200 p-3 space-y-2">
+                  <h4 className="font-semibold text-slate-900 border-b border-slate-100 pb-2">
+                    Abono a Cuenta por Cobrar
+                  </h4>
+                  {linkedRecPayment ? (
+                    <div className="grid grid-cols-2 gap-2 text-[11px]">
+                      <div>
+                        <span className="text-slate-500">Factura / CxC:</span>{' '}
+                        <span className="font-medium text-slate-800">
+                          {linkedReceivable?.ventaNumero || linkedRecPayment.cxcId}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500">Cliente:</span>{' '}
+                        <span className="font-medium text-slate-800">{linkedReceivable?.cliente || '—'}</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500">Monto abonado:</span>{' '}
+                        <span className="font-semibold text-emerald-700">
+                          {formatMoney(linkedRecPayment.montoNIO, cur, rate)}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500">Saldo pendiente actual:</span>{' '}
+                        <span className="font-medium text-slate-800">
+                          {linkedReceivable ? formatMoney(linkedReceivable.saldoPendienteNIO, cur, rate) : '—'}
+                        </span>
+                      </div>
+                      {linkedRecPayment.referencia && (
+                        <div className="col-span-2">
+                          <span className="text-slate-500">Referencia:</span>{' '}
+                          <span className="font-medium text-slate-800">{linkedRecPayment.referencia}</span>
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <p className="text-slate-500">El abono CxC vinculado ({refId}) ya no existe.</p>
+                  )}
+                </div>
+              )}
+
+              {refType === 'Pago_CxP' && (
+                <div className="rounded-lg border border-slate-200 p-3 space-y-2">
+                  <h4 className="font-semibold text-slate-900 border-b border-slate-100 pb-2">
+                    Abono a Cuenta por Pagar
+                  </h4>
+                  {linkedPayPayment ? (
+                    <div className="grid grid-cols-2 gap-2 text-[11px]">
+                      <div>
+                        <span className="text-slate-500">Compra / CxP:</span>{' '}
+                        <span className="font-medium text-slate-800">
+                          {linkedPayable?.compraNumero || linkedPayPayment.cxpId}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500">Proveedor:</span>{' '}
+                        <span className="font-medium text-slate-800">{linkedPayable?.proveedor || '—'}</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500">Monto abonado:</span>{' '}
+                        <span className="font-semibold text-rose-700">
+                          {formatMoney(linkedPayPayment.montoNIO, cur, rate)}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500">Saldo pendiente actual:</span>{' '}
+                        <span className="font-medium text-slate-800">
+                          {linkedPayable ? formatMoney(linkedPayable.saldoPendienteNIO, cur, rate) : '—'}
+                        </span>
+                      </div>
+                      {linkedPayPayment.referencia && (
+                        <div className="col-span-2">
+                          <span className="text-slate-500">Referencia:</span>{' '}
+                          <span className="font-medium text-slate-800">{linkedPayPayment.referencia}</span>
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <p className="text-slate-500">El abono CxP vinculado ({refId}) ya no existe.</p>
+                  )}
+                </div>
+              )}
+
+              {/* Acciones */}
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setViewingEntry(null)}
+                  className="rounded-lg border border-slate-200 px-3.5 py-2 font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  Cerrar
+                </button>
+                {canEdit && (
+                  <button
+                    type="button"
+                    onClick={handleEditSource}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3.5 py-2 font-semibold text-blue-700 hover:bg-blue-100"
+                  >
+                    <Edit2 className="h-3.5 w-3.5" /> Editar {refType === 'Venta' ? 'Venta' : refType === 'Compra' ? 'Compra' : 'Movimiento'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleCancelSource}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3.5 py-2 font-semibold text-white hover:bg-rose-700"
+                >
+                  <Trash2 className="h-3.5 w-3.5" /> Anular / Borrar
+                </button>
+              </div>
+            </div>
+          );
+        })()}
       </Modal>
     </div>
   );
