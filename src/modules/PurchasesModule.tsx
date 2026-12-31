@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Edit2, Eye, ImagePlus, Plus, Search, ShoppingBag, Trash2 } from 'lucide-react';
 import { Modal } from '../components/ui/Modal';
+import { SearchableSelect } from '../components/ui/SearchableSelect';
 import {
   cancelPurchase,
   registerPurchase,
@@ -91,11 +92,32 @@ export const PurchasesModule: React.FC<Props> = ({
 
   const filteredProducts = useMemo(
     () =>
-      state.products.filter(
-        (p) => p.activo && (catFilter === 'ALL' || p.categoriaId === catFilter)
-      ),
+      state.products
+        .filter((p) => p.activo && (catFilter === 'ALL' || p.categoriaId === catFilter))
+        .slice()
+        .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es', { sensitivity: 'base' })),
     [state.products, catFilter]
   );
+
+  const supplierOptions = useMemo(() => {
+    return (state.contacts || [])
+      .filter((c) => c.activo && c.tipo !== 'Cliente')
+      .slice()
+      .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es', { sensitivity: 'base' }))
+      .map((c) => ({
+        value: c.nombre,
+        label: c.nombre,
+        sublabel: c.telefono || undefined,
+      }));
+  }, [state.contacts]);
+
+  const productOptions = useMemo(() => {
+    return filteredProducts.map((p) => ({
+      value: p.id,
+      label: `${p.sku} - ${p.nombre}`,
+      sublabel: `Stock: ${p.stockActual} · Costo: ${formatMoney(p.costoUnitarioNIO, cur, rate)}`,
+    }));
+  }, [filteredProducts, cur, rate]);
 
   const addLine = () => {
     const prod = state.products.find((p) => p.id === selectedProdId);
@@ -389,34 +411,29 @@ export const PurchasesModule: React.FC<Props> = ({
         <form onSubmit={handleSubmit} className="space-y-4 text-xs">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div className="sm:col-span-2">
-              <div className="flex items-center justify-between mb-1">
+              <div className="flex items-center justify-between gap-2 mb-1">
                 <label className="font-medium text-slate-700">Proveedor *</label>
-                <select
-                  value=""
-                  onChange={(e) => {
-                    if (e.target.value === '__NEW_SUPPLIER__') {
+                <div className="w-56">
+                  <SearchableSelect
+                    value=""
+                    onChange={(val) => {
+                      if (val) setProveedor(val);
+                    }}
+                    options={supplierOptions}
+                    placeholder="Buscar o crear proveedor..."
+                    searchPlaceholder="Buscar proveedor..."
+                    emptyText="Sin proveedores coincidentes"
+                    onCreateNew={() => {
                       setNewSupplierForm({
                         nombre: proveedor.trim(),
                         telefono: '',
                         direccion: '',
                       });
                       setNewSupplierOpen(true);
-                    } else if (e.target.value) {
-                      setProveedor(e.target.value);
-                    }
-                  }}
-                  className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] text-[#1E3A8A]"
-                >
-                  <option value="">Elegir o crear proveedor...</option>
-                  {(state.contacts || [])
-                    .filter((c) => c.activo && c.tipo !== 'Cliente')
-                    .map((c) => (
-                      <option key={c.id} value={c.nombre}>
-                        {c.nombre}
-                      </option>
-                    ))}
-                  <option value="__NEW_SUPPLIER__">+ Nuevo proveedor...</option>
-                </select>
+                    }}
+                    createNewLabel="+ Nuevo proveedor..."
+                  />
+                </div>
               </div>
               <input
                 required
@@ -538,22 +555,19 @@ export const PurchasesModule: React.FC<Props> = ({
                 ))}
                 <option value="__NEW_CATEGORY__">+ Nueva categoría...</option>
               </select>
-              <select
+              <SearchableSelect
                 value={selectedProdId}
-                onChange={(e) => {
-                  setSelectedProdId(e.target.value);
-                  const pr = state.products.find((x) => x.id === e.target.value);
+                onChange={(val) => {
+                  setSelectedProdId(val);
+                  const pr = state.products.find((x) => x.id === val);
                   if (pr) setUnitCost(pr.costoUnitarioNIO);
                 }}
-                className="sm:col-span-4 rounded-lg border border-slate-200 bg-white px-2 py-1.5"
-              >
-                <option value="">Seleccionar producto...</option>
-                {filteredProducts.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.sku} - {p.nombre}
-                  </option>
-                ))}
-              </select>
+                options={productOptions}
+                placeholder="Buscar producto..."
+                searchPlaceholder="Buscar por nombre o SKU..."
+                emptyText="No se encontraron productos"
+                className="sm:col-span-4"
+              />
               <input
                 type="number"
                 min="1"

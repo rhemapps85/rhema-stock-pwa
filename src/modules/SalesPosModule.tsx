@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, Minus, Plus, Search, ShoppingCart, Trash2, Truck, X } from 'lucide-react';
 import { SaleTicketModal } from '../components/SaleTicketModal';
 import { Modal } from '../components/ui/Modal';
+import { SearchableSelect } from '../components/ui/SearchableSelect';
 import { registerSale, updateSale, upsertCategory, upsertContact } from '../store/engine';
 import type { ActionResult } from '../store/engine';
 import type { AppState, CurrencyCode, PaymentMethod, Sale } from '../types/domain';
@@ -64,6 +65,19 @@ export const SalesPosModule: React.FC<Props> = ({
     moneda !== 'NIO' || (metodoPago !== 'Crédito' && selectedAccount?.moneda === 'USD');
   const effectiveRate = tasaCambio > 0 ? tasaCambio : rate;
   const catMap = useMemo(() => new Map(state.categories.map((c) => [c.id, c])), [state.categories]);
+
+  const clientOptions = useMemo(() => {
+    const sorted = (state.contacts || [])
+      .filter((c) => c.activo && c.tipo !== 'Proveedor')
+      .slice()
+      .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es', { sensitivity: 'base' }))
+      .map((c) => ({
+        value: c.nombre,
+        label: c.nombre,
+        sublabel: c.telefono || undefined,
+      }));
+    return [{ value: 'Consumidor Final', label: 'Consumidor Final' }, ...sorted];
+  }, [state.contacts]);
 
   const activeProducts = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -399,35 +413,29 @@ export const SalesPosModule: React.FC<Props> = ({
 
             <div className="space-y-3 border-t border-slate-100 pt-3 text-xs">
               <div>
-                <div className="flex items-center justify-between mb-1">
+                <div className="flex items-center justify-between gap-2 mb-1">
                   <label className="font-medium text-slate-700">Cliente</label>
-                  <select
-                    value=""
-                    onChange={(e) => {
-                      if (e.target.value === '__NEW_CLIENT__') {
+                  <div className="w-52">
+                    <SearchableSelect
+                      value=""
+                      onChange={(val) => {
+                        if (val) setCliente(val);
+                      }}
+                      options={clientOptions}
+                      placeholder="Buscar o crear cliente..."
+                      searchPlaceholder="Buscar cliente..."
+                      emptyText="Sin clientes coincidentes"
+                      onCreateNew={() => {
                         setNewClientForm({
                           nombre: cliente === 'Consumidor Final' ? '' : cliente.trim(),
                           telefono: '',
                           direccion: '',
                         });
                         setNewClientOpen(true);
-                      } else if (e.target.value) {
-                        setCliente(e.target.value);
-                      }
-                    }}
-                    className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] text-[#1E3A8A]"
-                  >
-                    <option value="">Elegir o crear cliente...</option>
-                    <option value="Consumidor Final">Consumidor Final</option>
-                    {(state.contacts || [])
-                      .filter((c) => c.activo && c.tipo !== 'Proveedor')
-                      .map((c) => (
-                        <option key={c.id} value={c.nombre}>
-                          {c.nombre}
-                        </option>
-                      ))}
-                    <option value="__NEW_CLIENT__">+ Nuevo cliente...</option>
-                  </select>
+                      }}
+                      createNewLabel="+ Nuevo cliente..."
+                    />
+                  </div>
                 </div>
                 <input
                   value={cliente}

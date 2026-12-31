@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { DollarSign, Edit2, Eye, Plus, Trash2 } from 'lucide-react';
 import { Modal } from '../components/ui/Modal';
+import { SearchableSelect } from '../components/ui/SearchableSelect';
 import { ensureAccountingAccounts } from '../store/accounting';
 import {
   cancelPayablePayment,
@@ -64,7 +65,8 @@ export const ReceivablesPayablesModule: React.FC<Props> = ({ mode, state, applyA
           c.activo &&
           (isCxC ? c.tipo === 'Cliente' || c.tipo === 'Ambos' : c.tipo === 'Proveedor' || c.tipo === 'Ambos')
         )
-        .map((c) => c.nombre),
+        .map((c) => c.nombre)
+        .sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' })),
     [state.contacts, isCxC]
   );
 
@@ -761,9 +763,25 @@ export const ReceivablesPayablesModule: React.FC<Props> = ({ mode, state, applyA
           </div>
 
           <div>
-            <label className="block font-medium text-slate-700 mb-1">
-              {isCxC ? 'Cliente / Deudor' : 'Proveedor / Acreedor'}
-            </label>
+            <div className="flex items-center justify-between gap-2 mb-1">
+              <label className="font-medium text-slate-700">
+                {isCxC ? 'Cliente / Deudor' : 'Proveedor / Acreedor'}
+              </label>
+              {contactSuggestions.length > 0 && (
+                <div className="w-52">
+                  <SearchableSelect
+                    value=""
+                    onChange={(val) => {
+                      if (val) setManualForm((f) => ({ ...f, party: val }));
+                    }}
+                    options={contactSuggestions.map((name) => ({ value: name, label: name }))}
+                    placeholder={isCxC ? 'Buscar cliente...' : 'Buscar proveedor...'}
+                    searchPlaceholder="Buscar..."
+                    emptyText="Sin resultados"
+                  />
+                </div>
+              )}
+            </div>
             <input
               type="text"
               required

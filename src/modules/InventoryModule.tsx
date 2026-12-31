@@ -14,6 +14,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { Modal } from '../components/ui/Modal';
+import { SearchableSelect } from '../components/ui/SearchableSelect';
 import { ensureAccountingAccounts } from '../store/accounting';
 import {
   adjustStock,
@@ -802,18 +803,24 @@ export const InventoryModule: React.FC<Props> = ({ state, applyAction }) => {
                 className="w-full rounded-lg border border-slate-200 pl-9 pr-3 py-2 focus:border-[#1E3A8A] focus:outline-none"
               />
             </div>
-            <select
+            <SearchableSelect
               value={kardexProdFilter}
-              onChange={(e) => setKardexProdFilter(e.target.value)}
-              className="sm:col-span-4 rounded-lg border border-slate-200 px-3 py-2 bg-white"
-            >
-              <option value="ALL">Todos los productos ({state.products.length})</option>
-              {state.products.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.sku} · {p.nombre}
-                </option>
-              ))}
-            </select>
+              onChange={(val) => setKardexProdFilter(val)}
+              options={[
+                { value: 'ALL', label: `Todos los productos (${state.products.length})` },
+                ...state.products
+                  .slice()
+                  .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es', { sensitivity: 'base' }))
+                  .map((p) => ({
+                    value: p.id,
+                    label: `${p.sku} · ${p.nombre}`,
+                    sublabel: `Stock: ${p.stockActual}`,
+                  })),
+              ]}
+              placeholder="Filtrar por producto..."
+              searchPlaceholder="Buscar por nombre o SKU..."
+              className="sm:col-span-4"
+            />
             <select
               value={kardexTypeFilter}
               onChange={(e) => setKardexTypeFilter(e.target.value)}
@@ -910,17 +917,19 @@ export const InventoryModule: React.FC<Props> = ({ state, applyAction }) => {
               <label className="block font-medium text-slate-700 mb-1">
                 Producto para Kardex Clásico
               </label>
-              <select
+              <SearchableSelect
                 value={effectiveClassicProdId}
-                onChange={(e) => setClassicProdId(e.target.value)}
-                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-medium text-slate-900"
-              >
-                {state.products.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.sku} · {p.nombre} (Stock: {p.stockActual})
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => setClassicProdId(val)}
+                options={state.products
+                  .slice()
+                  .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es', { sensitivity: 'base' }))
+                  .map((p) => ({
+                    value: p.id,
+                    label: `${p.sku} · ${p.nombre} (Stock: ${p.stockActual})`,
+                  }))}
+                placeholder="Seleccionar producto..."
+                searchPlaceholder="Buscar por nombre o SKU..."
+              />
             </div>
             {classicKardexData.product && (
               <div className="sm:col-span-6 grid grid-cols-3 gap-2 text-center">

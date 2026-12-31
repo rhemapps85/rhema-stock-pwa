@@ -1,7 +1,15 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { ArrowRightCircle, Edit2, Eye, Plus, Trash2 } from 'lucide-react';
 import { Modal } from '../components/ui/Modal';
-import { createOrder, deleteOrder, registerSale, updateOrder, updateOrderStatus } from '../store/engine';
+import { SearchableSelect } from '../components/ui/SearchableSelect';
+import {
+  createOrder,
+  deleteOrder,
+  registerSale,
+  updateOrder,
+  updateOrderStatus,
+  upsertContact,
+} from '../store/engine';
 import type { ActionResult } from '../store/engine';
 import type { AppState, CurrencyCode, Order, OrderStatus, PaymentMethod } from '../types/domain';
 import { formatDateNI, formatDateTimeNI, formatMoney } from '../utils/formatters';
@@ -24,6 +32,8 @@ export const OrdersModule: React.FC<Props> = ({ state, applyAction }) => {
   const [editingOrder, setEditingOrder] = useState<Order | null>(null);
   const [viewingOrder, setViewingOrder] = useState<Order | null>(null);
   const [convertOrder, setConvertOrder] = useState<Order | null>(null);
+  const [newClientOpen, setNewClientOpen] = useState(false);
+  const [newClientForm, setNewClientForm] = useState({ nombre: '', telefono: '', direccion: '' });
   const [metodoPago, setMetodoPago] = useState<PaymentMethod>('Efectivo');
   const [cuentaId, setCuentaId] = useState(state.accounts[0]?.id || '');
   const [moneda, setMoneda] = useState<CurrencyCode>(state.config.monedaBaseReportes);
@@ -44,6 +54,30 @@ export const OrdersModule: React.FC<Props> = ({ state, applyAction }) => {
   const usesDifferentCurrency =
     moneda !== 'NIO' || (metodoPago !== 'Crédito' && selectedAccount?.moneda === 'USD');
   const effectiveRate = tasaCambio > 0 ? tasaCambio : rate;
+
+  const clientOptions = useMemo(() => {
+    return (state.contacts || [])
+      .filter((c) => c.activo && c.tipo !== 'Proveedor')
+      .slice()
+      .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es', { sensitivity: 'base' }))
+      .map((c) => ({
+        value: c.nombre,
+        label: c.nombre,
+        sublabel: c.telefono || undefined,
+      }));
+  }, [state.contacts]);
+
+  const productOptions = useMemo(() => {
+    return state.products
+      .filter((p) => p.activo)
+      .slice()
+      .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es', { sensitivity: 'base' }))
+      .map((p) => ({
+        value: p.id,
+        label: `${p.nombre} (${formatMoney(p.precioVentaNIO, cur, rate)})`,
+        sublabel: `${p.sku} · Stock: ${p.stockActual}`,
+      }));
+  }, [state.products, cur, rate]);
 
   const addLine = () => {
     const prod = state.products.find((p) => p.id === selectedProdId);
@@ -283,30 +317,29 @@ export const OrdersModule: React.FC<Props> = ({ state, applyAction }) => {
         <form onSubmit={handleCreateOrder} className="space-y-4 text-xs">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div className="sm:col-span-2">
-              <div className="flex items-center justify-between mb-1">
+              <div className="flex items-center justify-between gap-2 mb-1">
                 <label className="font-medium text-slate-700">Cliente *</label>
-                {(state.contacts || []).some((c) => c.activo && c.tipo !== 'Proveedor') && (
-                  <select
+                <div className="w-56">
+                  <SearchableSelect
                     value=""
-                    onChange={(e) => {
-                      const chosen = (state.contacts || []).find((c) => c.nombre === e.target.value);
+                    onChange={(val) => {
+                      const chosen = (state.contacts || []).find((c) => c.nombre === val);
                       if (chosen) {
                         setCliente(chosen.nombre);
                         if (chosen.telefono) setTelefono(chosen.telefono);
                       }
                     }}
-                    className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] text-[#1E3A8A]"
-                  >
-                    <option value="">Elegir cliente guardado...</option>
-                    {(state.contacts || [])
-                      .filter((c) => c.activo && c.tipo !== 'Proveedor')
-                      .map((c) => (
-                        <option key={c.id} value={c.nombre}>
-                          {c.nombre}
-                        </option>
-                      ))}
-                  </select>
-                )}
+                    options={clientOptions}
+                    placeholder="Buscar o crear cliente..."
+                    searchPlaceholder="Buscar cliente..."
+                    emptyText="Sin clientes coincidentes"
+                    onCreateNew={() => {
+                      setNewClientForm({ nombre: '', telefono: '', direccion: '' });
+                      setNewClientOpen(true);
+                    }}
+                    createNewLabel="+ Nuevo cliente..."
+                  />
+                </div>
               </div>
               <input
                 required
@@ -346,20 +379,15 @@ export const OrdersModule: React.FC<Props> = ({ state, applyAction }) => {
 
           <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2">
             <div className="flex gap-2">
-              <select
+              <SearchableSelect
                 value={selectedProdId}
-                onChange={(e) => setSelectedProdId(e.target.value)}
-                className="flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"
-              >
-                <option value="">Seleccionar producto...</option>
-                {state.products
-                  .filter((p) => p.activo)
-                  .map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.nombre} ({formatMoney(p.precioVentaNIO, cur, rate)})
-                    </option>
-                  ))}
-              </select>
+                onChange={(val) => setSelectedProdId(val)}
+                options={productOptions}
+                placeholder="Buscar y seleccionar producto..."
+                searchPlaceholder="Buscar por nombre o SKU..."
+                emptyText="No se encontraron productos"
+                className="flex-1"
+              />
               <input
                 type="number"
                 min="1"
@@ -609,6 +637,83 @@ export const OrdersModule: React.FC<Props> = ({ state, applyAction }) => {
             </div>
           </div>
         )}
+      </Modal>
+
+      {/* Nuevo Cliente Modal */}
+      <Modal
+        open={newClientOpen}
+        onClose={() => setNewClientOpen(false)}
+        title="Nuevo Cliente"
+        maxWidth="max-w-md"
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const ok = applyAction(
+              (prev) =>
+                upsertContact(prev, {
+                  tipo: 'Cliente',
+                  nombre: newClientForm.nombre,
+                  telefono: newClientForm.telefono,
+                  direccion: newClientForm.direccion,
+                  activo: true,
+                }),
+              'Cliente creado y seleccionado.'
+            );
+            if (ok) {
+              setCliente(newClientForm.nombre.trim());
+              if (newClientForm.telefono.trim()) {
+                setTelefono(newClientForm.telefono.trim());
+              }
+              setNewClientOpen(false);
+            }
+          }}
+          className="space-y-3 text-xs"
+        >
+          <div>
+            <label className="block font-medium text-slate-700 mb-1">Nombre *</label>
+            <input
+              required
+              value={newClientForm.nombre}
+              onChange={(e) => setNewClientForm((f) => ({ ...f, nombre: e.target.value }))}
+              placeholder="Ej. María López"
+              className="w-full rounded-lg border border-slate-200 px-3 py-2"
+            />
+          </div>
+          <div>
+            <label className="block font-medium text-slate-700 mb-1">Teléfono</label>
+            <input
+              value={newClientForm.telefono}
+              onChange={(e) => setNewClientForm((f) => ({ ...f, telefono: e.target.value }))}
+              placeholder="Ej. 8888-0000"
+              className="w-full rounded-lg border border-slate-200 px-3 py-2"
+            />
+          </div>
+          <div>
+            <label className="block font-medium text-slate-700 mb-1">Dirección</label>
+            <input
+              value={newClientForm.direccion}
+              onChange={(e) => setNewClientForm((f) => ({ ...f, direccion: e.target.value }))}
+              placeholder="Dirección del cliente..."
+              className="w-full rounded-lg border border-slate-200 px-3 py-2"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setNewClientOpen(false)}
+              className="rounded-lg border border-slate-200 px-4 py-2"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              className="rounded-lg bg-[#1E3A8A] px-4 py-2 font-semibold text-white"
+            >
+              Guardar y Seleccionar
+            </button>
+          </div>
+        </form>
       </Modal>
     </div>
   );
