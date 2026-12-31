@@ -90,10 +90,17 @@ export interface InventoryMovement {
   notas?: string;
 }
 
+export const DEFAULT_ACCOUNT_TYPES = [
+  'Caja',
+  'Banco',
+  'Digital',
+  'Tarjeta de Crédito',
+];
+
 export interface AccountFund {
   id: string;
-  nombre: string; // Caja Principal C$, Banco Lafise $, Billetera Móvil
-  tipo: 'Caja' | 'Banco' | 'Digital';
+  nombre: string; // Caja Principal C$, Banco Lafise $, Billetera Móvil, Tarjeta BAC
+  tipo: string;
   moneda: CurrencyCode;
   saldoActual: number; // in account's native currency
   activo: boolean;
@@ -325,6 +332,7 @@ export interface BusinessConfig {
   rubrosGasto: string[];
   rubrosIngreso: string[];
   rubroAccountMap?: Record<string, string>;
+  tiposCuenta?: string[];
   equipoAutorizado?: TeamMember[];
   ultimaSincronizacion?: string;
 }

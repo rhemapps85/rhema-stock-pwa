@@ -15,7 +15,15 @@ import {
   upsertAccount,
 } from '../store/engine';
 import type { ActionResult } from '../store/engine';
-import type { AccountFund, AppState, CashFlowEntry, CurrencyCode, Purchase, Sale } from '../types/domain';
+import {
+  DEFAULT_ACCOUNT_TYPES,
+  type AccountFund,
+  type AppState,
+  type CashFlowEntry,
+  type CurrencyCode,
+  type Purchase,
+  type Sale,
+} from '../types/domain';
 import { formatDateTimeNI, formatMoney } from '../utils/formatters';
 
 interface Props {
@@ -507,13 +515,25 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
               <select
                 value={accountForm.tipo}
                 onChange={(e) =>
-                  setAccountForm((f) => ({ ...f, tipo: e.target.value as AccountFund['tipo'] }))
+                  setAccountForm((f) => ({ ...f, tipo: e.target.value }))
                 }
                 className="w-full rounded-lg border border-slate-200 px-3 py-2"
               >
-                <option value="Caja">Caja</option>
-                <option value="Banco">Banco</option>
-                <option value="Digital">Digital / Billetera</option>
+                {(state.config.tiposCuenta && state.config.tiposCuenta.length > 0
+                  ? state.config.tiposCuenta
+                  : DEFAULT_ACCOUNT_TYPES
+                ).map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+                {!(
+                  state.config.tiposCuenta && state.config.tiposCuenta.length > 0
+                    ? state.config.tiposCuenta
+                    : DEFAULT_ACCOUNT_TYPES
+                ).includes(accountForm.tipo) && (
+                  <option value={accountForm.tipo}>{accountForm.tipo}</option>
+                )}
               </select>
             </div>
             <div>

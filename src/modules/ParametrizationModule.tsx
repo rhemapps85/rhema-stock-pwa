@@ -14,14 +14,15 @@ import { Modal } from '../components/ui/Modal';
 import { ensureAccountingAccounts } from '../store/accounting';
 import { upsertAccount, upsertAccountingAccount } from '../store/engine';
 import type { ActionResult } from '../store/engine';
-import type {
-  AccountFund,
-  AccountingAccount,
-  AccountingAccountType,
-  AppState,
-  BusinessConfig,
-  CurrencyCode,
-  UserRole,
+import {
+  DEFAULT_ACCOUNT_TYPES,
+  type AccountFund,
+  type AccountingAccount,
+  type AccountingAccountType,
+  type AppState,
+  type BusinessConfig,
+  type CurrencyCode,
+  type UserRole,
 } from '../types/domain';
 
 interface Props {
@@ -48,6 +49,7 @@ export const ParametrizationModule: React.FC<Props> = ({
   const [newGastoAccId, setNewGastoAccId] = useState('ACC-6101');
   const [newIngresoRubro, setNewIngresoRubro] = useState('');
   const [newIngresoAccId, setNewIngresoAccId] = useState('ACC-4201');
+  const [newAccountType, setNewAccountType] = useState('');
 
   // Account modal
   const [accountModalOpen, setAccountModalOpen] = useState(false);
@@ -145,6 +147,25 @@ export const ParametrizationModule: React.FC<Props> = ({
       editingAccount ? 'Cuenta actualizada.' : 'Cuenta creada correctamente.'
     );
     if (ok) setAccountModalOpen(false);
+  };
+
+  const accountTypes =
+    state.config.tiposCuenta && state.config.tiposCuenta.length > 0
+      ? state.config.tiposCuenta
+      : DEFAULT_ACCOUNT_TYPES;
+
+  const addAccountType = (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = newAccountType.trim();
+    if (!clean) return;
+    if (accountTypes.some((t) => t.toLowerCase() === clean.toLowerCase())) return;
+    updateConfig({ tiposCuenta: [...accountTypes, clean] });
+    setNewAccountType('');
+  };
+
+  const removeAccountType = (tipo: string) => {
+    if (accountTypes.length <= 1) return;
+    updateConfig({ tiposCuenta: accountTypes.filter((t) => t !== tipo) });
   };
 
   const rubroMap = state.config.rubroAccountMap || {};
@@ -323,6 +344,52 @@ export const ParametrizationModule: React.FC<Props> = ({
               </p>
             </div>
           ))}
+        </div>
+
+        {/* Tipos de Cuenta configurables */}
+        <div className="border-t border-slate-100 pt-4 space-y-2.5">
+          <div>
+            <h4 className="text-xs font-semibold text-slate-800">
+              Tipos de Cuenta (Caja, Bancos, Tarjetas de Crédito, etc.)
+            </h4>
+            <p className="text-[11px] text-slate-500">
+              Agrega los tipos disponibles al crear cuentas de caja, bancos o tarjetas
+            </p>
+          </div>
+          <form onSubmit={addAccountType} className="flex flex-wrap gap-2 text-xs">
+            <input
+              value={newAccountType}
+              onChange={(e) => setNewAccountType(e.target.value)}
+              placeholder="Nuevo tipo (ej. Tarjeta de Crédito, Cuenta de Ahorro)..."
+              className="flex-1 min-w-[200px] rounded-lg border border-slate-200 px-3 py-1.5"
+            />
+            <button
+              type="submit"
+              className="inline-flex items-center gap-1 rounded-lg bg-[#1E3A8A] px-3 py-1.5 font-semibold text-white hover:bg-[#0F172A]"
+            >
+              <Plus className="h-3.5 w-3.5" /> Agregar Tipo
+            </button>
+          </form>
+          <div className="flex flex-wrap gap-2 text-xs">
+            {accountTypes.map((t) => (
+              <span
+                key={t}
+                className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 font-medium text-slate-800"
+              >
+                {t}
+                {accountTypes.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => removeAccountType(t)}
+                    className="text-slate-400 hover:text-rose-600"
+                    title={`Eliminar "${t}"`}
+                  >
+                    <Trash2 className="h-3 w-3" />
+                  </button>
+                )}
+              </span>
+            ))}
+          </div>
         </div>
       </div>
 
@@ -630,13 +697,18 @@ export const ParametrizationModule: React.FC<Props> = ({
               <select
                 value={accountForm.tipo}
                 onChange={(e) =>
-                  setAccountForm((f) => ({ ...f, tipo: e.target.value as AccountFund['tipo'] }))
+                  setAccountForm((f) => ({ ...f, tipo: e.target.value }))
                 }
                 className="w-full rounded-lg border border-slate-200 px-3 py-2"
               >
-                <option value="Caja">Caja</option>
-                <option value="Banco">Banco</option>
-                <option value="Digital">Digital / Billetera</option>
+                {accountTypes.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+                {!accountTypes.includes(accountForm.tipo) && (
+                  <option value={accountForm.tipo}>{accountForm.tipo}</option>
+                )}
               </select>
             </div>
             <div>
