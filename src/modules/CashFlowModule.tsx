@@ -7,6 +7,7 @@ import {
   cancelReceivablePayment,
   cancelSale,
   closeMonth,
+  deleteAccount,
   deleteManualCashFlow,
   registerAccountTransfer,
   registerManualCashFlow,
@@ -116,6 +117,13 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
       editingAccount ? 'Cuenta actualizada.' : 'Nueva cuenta/caja creada.'
     );
     if (ok) setAccountModalOpen(false);
+  };
+
+  const handleDeleteAccount = (acc: AccountFund) => {
+    if (!window.confirm(`¿Eliminar la cuenta "${acc.nombre}"? Solo es posible si no tiene movimientos.`)) {
+      return;
+    }
+    applyAction((prev) => deleteAccount(prev, acc.id), 'Cuenta eliminada.');
   };
 
   const openNewFlow = () => {
@@ -255,6 +263,16 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
                 >
                   <Edit2 className="h-3.5 w-3.5" />
                 </button>
+                {acc.saldoActual === 0 && (
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteAccount(acc)}
+                    className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                    title="Eliminar cuenta sin movimientos"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
               </div>
             </div>
             <p className="mt-1 text-sm font-semibold text-slate-900">{acc.nombre}</p>
@@ -552,10 +570,12 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
               </select>
             </div>
           </div>
-          {!editingAccount && (
+          {(!editingAccount || editingAccount.saldoActual === 0) && (
             <div>
               <label className="block font-medium text-slate-700 mb-1">
-                Saldo Inicial ({accountForm.moneda})
+                {isCreditCardAccountType(accountForm.tipo)
+                  ? `Deuda Inicial (${accountForm.moneda})`
+                  : `Saldo Inicial (${accountForm.moneda})`}
               </label>
               <input
                 type="number"

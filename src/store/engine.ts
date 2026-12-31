@@ -1692,21 +1692,110 @@ export function upsertAccount(
 
   const existing = input.id ? state.accounts.find((a) => a.id === input.id) : undefined;
   if (existing) {
+    const rawInitial = round2(Number(input.saldoInicial) || 0);
+    const applyOpeningBalance = round2(existing.saldoActual) === 0 && rawInitial !== 0;
+    const isCard = isCreditCardAccountType(input.tipo);
+    const openingBalance = applyOpeningBalance
+      ? isCard
+        ? -Math.abs(rawInitial)
+        : rawInitial
+      : existing.saldoActual;
+
     const updated: AccountFund = {
       ...existing,
       nombre: cleanName,
       tipo: input.tipo,
       activo: input.activo,
+      saldoActual: openingBalance,
     };
+
+    const updatedAccounts = state.accounts.map((a) => (a.id === existing.id ? updated : a));
+    let cashFlow = state.cashFlow;
+    const accountingAccounts = ensureAccountingAccounts(state);
+    let journalEntries = state.journalEntries;
+
+    if (applyOpeningBalance) {
+      if (isCard) {
+        const absDebt = Math.abs(rawInitial);
+        const dualDebt = convertCurrency(absDebt, existing.moneda, state.config.tasaCambio);
+        const acc3101 = accountingAccounts.find((a) => a.codigo === '3101') || accountingAccounts[0];
+        const acc2102 = accountingAccounts.find((a) => a.codigo === '2102') || accountingAccounts[0];
+        const cardInitEntry: JournalEntry = {
+          id: generateId('AST'),
+          numero: nextJournalNumber(state),
+          fecha: new Date().toISOString(),
+          descripcion: `Saldo inicial Tarjeta ${cleanName}`,
+          origenTipo: 'Manual',
+          tasaCambio: dualDebt.tasaCambio,
+          totalDebeNIO: dualDebt.montoNIO,
+          totalHaberNIO: dualDebt.montoNIO,
+          lineas: [
+            {
+              id: generateId('JLN'),
+              cuentaContableId: acc3101.id,
+              cuentaCodigo: acc3101.codigo,
+              cuentaNombre: acc3101.nombre,
+              debeNIO: dualDebt.montoNIO,
+              haberNIO: 0,
+              nota: `Deuda inicial tarjeta ${cleanName}`,
+            },
+            {
+              id: generateId('JLN'),
+              cuentaContableId: acc2102.id,
+              cuentaCodigo: acc2102.codigo,
+              cuentaNombre: acc2102.nombre,
+              debeNIO: 0,
+              haberNIO: dualDebt.montoNIO,
+              nota: `Deuda inicial tarjeta ${cleanName}`,
+            },
+          ],
+          usuario: state.config.usuarioActual,
+        };
+        journalEntries = [cardInitEntry, ...(journalEntries || [])];
+      } else if (rawInitial > 0) {
+        const dualInit = convertCurrency(rawInitial, existing.moneda, state.config.tasaCambio);
+        const initFlow: CashFlowEntry = {
+          id: generateNextDocNumber('FLJ', cashFlow.map((c) => c.id)),
+          fecha: new Date().toISOString(),
+          tipo: 'INGRESO',
+          naturaleza: 'INGRESO_EXTRAORDINARIO',
+          rubro: 'Aportes de capital',
+          descripcion: `Saldo inicial cuenta ${cleanName}`,
+          cuentaDestinoId: existing.id,
+          monedaOriginal: existing.moneda,
+          montoOriginal: dualInit.montoOriginal,
+          tasaCambio: dualInit.tasaCambio,
+          montoNIO: dualInit.montoNIO,
+          montoUSD: dualInit.montoUSD,
+          referenciaTipo: 'Manual',
+          usuario: state.config.usuarioActual,
+        };
+        cashFlow = [initFlow, ...cashFlow];
+        const initEntry = buildManualCashFlowJournalEntry(
+          accountingAccounts,
+          initFlow,
+          nextJournalNumber(state),
+          { ...(state.config.rubroAccountMap || {}), 'Aportes de capital': 'ACC-3101' },
+          updatedAccounts
+        );
+        journalEntries = upsertJournalForOrigin(state, initEntry);
+      }
+    }
+
     const nextState: AppState = {
       ...state,
-      accounts: state.accounts.map((a) => (a.id === existing.id ? updated : a)),
+      accounts: updatedAccounts,
+      cashFlow,
+      accountingAccounts,
+      ...(journalEntries ? { journalEntries } : {}),
       auditLog: appendAudit(
         state,
         'Caja y Gastos',
         'EDITAR_CUENTA',
         existing.id,
-        `${cleanName} (${updated.tipo} - ${updated.activo ? 'Activa' : 'Inactiva'})`
+        `${cleanName} (${updated.tipo} - ${updated.activo ? 'Activa' : 'Inactiva'}${
+          applyOpeningBalance ? `, saldo inicial: ${openingBalance}` : ''
+        })`
       ),
       syncQueue: enqueueSync(state, 'accounts', updated),
     };
@@ -1810,6 +1899,55 @@ export function upsertAccount(
       `${cleanName} (${newAcc.tipo}, ${newAcc.moneda}, saldo inicial: ${newAcc.saldoActual})`
     ),
     syncQueue: enqueueSync(state, 'accounts', newAcc),
+  };
+  return { ok: true, state: nextState };
+}
+
+export function deleteAccount(state: AppState, accountId: string): ActionResult {
+  if (state.config.rolActual === 'Solo lectura') {
+    return { ok: false, error: 'Permiso denegado: rol Solo lectura.', state };
+  }
+  const acc = state.accounts.find((a) => a.id === accountId);
+  if (!acc) {
+    return { ok: false, error: 'Cuenta no encontrada.', state };
+  }
+  if (round2(acc.saldoActual) !== 0) {
+    return {
+      ok: false,
+      error: 'Solo se pueden eliminar cuentas con saldo en 0.',
+      state,
+    };
+  }
+
+  const hasReferences =
+    state.cashFlow.some((c) => c.cuentaOrigenId === accountId || c.cuentaDestinoId === accountId) ||
+    state.sales.some((s) => s.cuentaId === accountId || s.deliveryCuentaId === accountId) ||
+    state.purchases.some((p) => p.cuentaId === accountId) ||
+    state.receivablePayments.some((p) => p.cuentaId === accountId) ||
+    state.payablePayments.some((p) => p.cuentaId === accountId) ||
+    state.receivables.some((r) => r.cuentaContrapartidaId === accountId) ||
+    state.payables.some((p) => p.cuentaContrapartidaId === accountId);
+
+  if (hasReferences) {
+    return {
+      ok: false,
+      error:
+        'No se puede eliminar: la cuenta tiene movimientos históricos vinculados. Puedes desactivarla en su lugar.',
+      state,
+    };
+  }
+
+  const nextState: AppState = {
+    ...state,
+    accounts: state.accounts.filter((a) => a.id !== accountId),
+    auditLog: appendAudit(
+      state,
+      'Caja y Gastos',
+      'ELIMINAR_CUENTA',
+      accountId,
+      `${acc.nombre} (${acc.tipo}, ${acc.moneda})`
+    ),
+    syncQueue: enqueueSync(state, 'accounts', { deletedId: accountId }),
   };
   return { ok: true, state: nextState };
 }

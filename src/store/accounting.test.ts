@@ -8,6 +8,7 @@ import {
   rebuildAllJournalEntries,
 } from './accounting';
 import {
+  deleteAccount,
   deleteManualPayable,
   rebuildAccountingHistory,
   registerAccountTransfer,
@@ -311,5 +312,54 @@ describe('Accounting Engine (Partida Doble)', () => {
       }
     }
     expect(Math.abs(saldo2102 - 150 * rate)).toBeLessThanOrEqual(0.1);
+  });
+
+  it('allows setting initial balance when editing a zero-balance account and deleting unused zero-balance accounts', () => {
+    const demo = createPaletasDemoState();
+    const rebuilt = rebuildAccountingHistory(demo);
+    expect(rebuilt.ok).toBe(true);
+
+    // 1. Create a credit card with 0 initial balance
+    const createRes = upsertAccount(rebuilt.state, {
+      nombre: 'Wallmart 1586 US$',
+      tipo: 'Tarjeta de Crédito',
+      moneda: 'USD',
+      saldoInicial: 0,
+      activo: true,
+    });
+    expect(createRes.ok).toBe(true);
+    const createdCard = createRes.state.accounts.find((a) => a.nombre === 'Wallmart 1586 US$')!;
+    expect(createdCard.saldoActual).toBe(0);
+
+    // 2. Edit the card to enter initial debt of $300
+    const editRes = upsertAccount(createRes.state, {
+      id: createdCard.id,
+      nombre: 'Wallmart 1586 US$',
+      tipo: 'Tarjeta de Crédito',
+      moneda: 'USD',
+      saldoInicial: 300,
+      activo: true,
+    });
+    expect(editRes.ok).toBe(true);
+    const updatedCard = editRes.state.accounts.find((a) => a.id === createdCard.id)!;
+    expect(updatedCard.saldoActual).toBe(-300);
+
+    // Cannot delete an account with non-zero balance
+    const failDelBalance = deleteAccount(editRes.state, createdCard.id);
+    expect(failDelBalance.ok).toBe(false);
+
+    // 3. Create an empty unused bank account and delete it
+    const emptyRes = upsertAccount(editRes.state, {
+      nombre: 'Cuenta Temporal',
+      tipo: 'Banco',
+      moneda: 'NIO',
+      saldoInicial: 0,
+      activo: true,
+    });
+    expect(emptyRes.ok).toBe(true);
+    const emptyAcc = emptyRes.state.accounts.find((a) => a.nombre === 'Cuenta Temporal')!;
+    const delRes = deleteAccount(emptyRes.state, emptyAcc.id);
+    expect(delRes.ok).toBe(true);
+    expect(delRes.state.accounts.some((a) => a.id === emptyAcc.id)).toBe(false);
   });
 });

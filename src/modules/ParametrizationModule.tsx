@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { Modal } from '../components/ui/Modal';
 import { ensureAccountingAccounts } from '../store/accounting';
-import { upsertAccount, upsertAccountingAccount } from '../store/engine';
+import { deleteAccount, upsertAccount, upsertAccountingAccount } from '../store/engine';
 import type { ActionResult } from '../store/engine';
 import {
   DEFAULT_ACCOUNT_TYPES,
@@ -148,6 +148,13 @@ export const ParametrizationModule: React.FC<Props> = ({
       editingAccount ? 'Cuenta actualizada.' : 'Cuenta creada correctamente.'
     );
     if (ok) setAccountModalOpen(false);
+  };
+
+  const handleDeleteAccount = (acc: AccountFund) => {
+    if (!window.confirm(`¿Eliminar la cuenta "${acc.nombre}"? Solo es posible si no tiene movimientos.`)) {
+      return;
+    }
+    applyAction((prev) => deleteAccount(prev, acc.id), 'Cuenta eliminada.');
   };
 
   const accountTypes =
@@ -336,6 +343,16 @@ export const ParametrizationModule: React.FC<Props> = ({
                   >
                     <Edit2 className="h-3.5 w-3.5" />
                   </button>
+                  {acc.saldoActual === 0 && (
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteAccount(acc)}
+                      className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                      title="Eliminar cuenta sin movimientos"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
                 </div>
               </div>
               <p className="mt-1 text-sm font-semibold text-slate-900">{acc.nombre}</p>
@@ -727,9 +744,13 @@ export const ParametrizationModule: React.FC<Props> = ({
               </select>
             </div>
           </div>
-          {!editingAccount && (
+          {(!editingAccount || editingAccount.saldoActual === 0) && (
             <div>
-              <label className="block font-medium text-slate-700 mb-1">Saldo Inicial</label>
+              <label className="block font-medium text-slate-700 mb-1">
+                {isCreditCardAccountType(accountForm.tipo)
+                  ? `Deuda Inicial (${accountForm.moneda})`
+                  : `Saldo Inicial (${accountForm.moneda})`}
+              </label>
               <input
                 type="number"
                 step="0.01"
