@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
+  ChevronDown,
+  ChevronRight,
   Download,
   Eye,
   FileSpreadsheet,
@@ -45,6 +47,7 @@ export const AccountingModule: React.FC<Props> = ({ state, applyAction }) => {
   const [selectedAccountId, setSelectedAccountId] = useState<string>('ACC-4102');
   const [viewingEntry, setViewingEntry] = useState<JournalEntry | null>(null);
   const [manualModalOpen, setManualModalOpen] = useState(false);
+  const [expandedExpenseIds, setExpandedExpenseIds] = useState<Record<string, boolean>>({});
 
   const [manualFecha, setManualFecha] = useState(() => new Date().toISOString().slice(0, 16));
   const [manualDesc, setManualDesc] = useState('');
@@ -153,6 +156,54 @@ export const AccountingModule: React.FC<Props> = ({ state, applyAction }) => {
       ),
     [accounts, enrichedEntries, monthFilter, matchingCategoryIds]
   );
+
+  const expenseBreakdownByAccount = useMemo(() => {
+    const expenseAccountIds = new Set(incomeStatement.gastosDetalle.map((r) => r.account.id));
+    const cashFlowById = new Map(state.cashFlow.map((cf) => [cf.id, cf]));
+    const byAccount = new Map<string, Map<string, { montoNIO: number; count: number }>>();
+
+    for (const entry of enrichedEntries) {
+      if (monthFilter && !entry.fecha.startsWith(monthFilter)) continue;
+      for (const line of entry.lineas) {
+        if (!expenseAccountIds.has(line.cuentaContableId)) continue;
+        if (matchingCategoryIds) {
+          if (!line.categoriaId || !matchingCategoryIds.has(line.categoriaId)) continue;
+        }
+        const net = round2(line.debeNIO - line.haberNIO);
+        if (net === 0) continue;
+
+        let concepto = '';
+        if (entry.origenTipo === 'CashFlow' && entry.origenId) {
+          const cf = cashFlowById.get(entry.origenId);
+          concepto = cf?.rubro?.trim() || cf?.descripcion?.trim() || 'Movimiento de Caja';
+        } else if (entry.origenTipo === 'Ajuste_Inventario') {
+          concepto = line.nota?.trim() || 'Mermas y Ajustes de Inventario';
+        } else {
+          concepto = line.nota?.trim() || entry.descripcion?.trim() || entry.origenTipo;
+        }
+
+        let accMap = byAccount.get(line.cuentaContableId);
+        if (!accMap) {
+          accMap = new Map();
+          byAccount.set(line.cuentaContableId, accMap);
+        }
+        const prev = accMap.get(concepto) || { montoNIO: 0, count: 0 };
+        accMap.set(concepto, {
+          montoNIO: round2(prev.montoNIO + net),
+          count: prev.count + 1,
+        });
+      }
+    }
+
+    const result: Record<string, Array<{ concepto: string; montoNIO: number; count: number }>> = {};
+    for (const [accId, accMap] of byAccount.entries()) {
+      result[accId] = Array.from(accMap.entries())
+        .map(([concepto, data]) => ({ concepto, montoNIO: data.montoNIO, count: data.count }))
+        .filter((item) => item.montoNIO !== 0)
+        .sort((a, b) => Math.abs(b.montoNIO) - Math.abs(a.montoNIO));
+    }
+    return result;
+  }, [incomeStatement.gastosDetalle, state.cashFlow, enrichedEntries, monthFilter, matchingCategoryIds]);
 
   const balanceSheet = useMemo(
     () =>
@@ -817,12 +868,71 @@ export const AccountingModule: React.FC<Props> = ({ state, applyAction }) => {
                   <span>{formatMoney(incomeStatement.utilidadBruta, cur, rate)}</span>
                 </div>
 
-                {incomeStatement.gastosDetalle.map((r) => (
-                  <div key={r.account.id} className="flex justify-between py-1 text-rose-700">
-                    <span>(-) {r.account.codigo} · {r.account.nombre}</span>
-                    <span>-{formatMoney(r.saldoNeto, cur, rate)}</span>
-                  </div>
-                ))}
+                {incomeStatement.gastosDetalle.map((r) => {
+                  const isExpanded = Boolean(expandedExpenseIds[r.account.id]);
+                  const breakdown = expenseBreakdownByAccount[r.account.id] || [];
+                  return (
+                    <div key={r.account.id} className="space-y-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedExpenseIds((prev) => ({
+                            ...prev,
+                            [r.account.id]: !prev[r.account.id],
+                          }))
+                        }
+                        className="w-full flex items-center justify-between py-1 px-1 -mx-1 rounded text-rose-700 hover:bg-rose-50/70 transition-colors text-left cursor-pointer"
+                        title="Tocar para ver integración por concepto de egreso"
+                      >
+                        <span className="flex items-center gap-1 font-medium">
+                          {isExpanded ? (
+                            <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+                          ) : (
+                            <ChevronRight className="h-3.5 w-3.5 shrink-0" />
+                          )}
+                          <span>
+                            (-) {r.account.codigo} · {r.account.nombre}
+                          </span>
+                        </span>
+                        <span className="font-semibold">-{formatMoney(r.saldoNeto, cur, rate)}</span>
+                      </button>
+
+                      {isExpanded && (
+                        <div className="ml-4 pl-2.5 border-l-2 border-rose-200 space-y-1 pb-1">
+                          {breakdown.length === 0 ? (
+                            <div className="text-[11px] text-slate-400 italic py-0.5">
+                              Sin conceptos detallados para este filtro.
+                            </div>
+                          ) : (
+                            breakdown.map((item) => {
+                              const pct =
+                                r.saldoNeto > 0
+                                  ? Math.round((item.montoNIO / r.saldoNeto) * 100)
+                                  : 0;
+                              return (
+                                <div
+                                  key={item.concepto}
+                                  className="flex items-center justify-between text-[11px] text-slate-600"
+                                >
+                                  <span className="truncate pr-2">
+                                    {item.concepto}{' '}
+                                    <span className="text-slate-400">({item.count})</span>
+                                  </span>
+                                  <span className="font-mono text-rose-700 shrink-0">
+                                    -{formatMoney(item.montoNIO, cur, rate)}
+                                    {r.saldoNeto > 0 ? (
+                                      <span className="text-slate-400 ml-1">({pct}%)</span>
+                                    ) : null}
+                                  </span>
+                                </div>
+                              );
+                            })
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
                 <div className="flex justify-between border-t-2 border-slate-300 pt-2 text-sm font-bold">
                   <span>
                     {selectedBusinessLine ? 'Resultado de la Línea' : 'Utilidad Neta del Periodo'}
