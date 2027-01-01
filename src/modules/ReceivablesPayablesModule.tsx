@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { DollarSign, Edit2, Eye, Plus, Search, Trash2, X } from 'lucide-react';
 import { Modal } from '../components/ui/Modal';
 import { SearchableSelect } from '../components/ui/SearchableSelect';
-import { ensureAccountingAccounts } from '../store/accounting';
+import { ensureAccountingAccounts, getBusinessLineNamesForCategoryIds } from '../store/accounting';
 import {
   cancelPayablePayment,
   cancelReceivablePayment,
@@ -472,6 +472,7 @@ export const ReceivablesPayablesModule: React.FC<Props> = ({ mode, state, applyA
               <tr className="border-b border-slate-200 bg-slate-50/70 text-[11px] uppercase tracking-wider text-slate-500">
                 <th className="py-3 px-4">Documento</th>
                 <th className="py-3 px-4">{isCxC ? 'Cliente' : 'Proveedor'}</th>
+                <th className="py-3 px-4">Línea</th>
                 <th className="py-3 px-4">Emisión / Vence</th>
                 <th className="py-3 px-4 text-right">Original</th>
                 <th className="py-3 px-4 text-right">Saldo Pendiente</th>
@@ -482,7 +483,7 @@ export const ReceivablesPayablesModule: React.FC<Props> = ({ mode, state, applyA
             <tbody className="divide-y divide-slate-100">
               {filteredGroups.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="py-8 text-center text-slate-400">
+                  <td colSpan={8} className="py-8 text-center text-slate-400">
                     {searchQuery.trim()
                       ? `No se encontraron resultados para "${searchQuery.trim()}".`
                       : 'No hay registros todavía.'}
@@ -492,7 +493,7 @@ export const ReceivablesPayablesModule: React.FC<Props> = ({ mode, state, applyA
               {filteredGroups.map((group) => (
                 <React.Fragment key={group.party}>
                   <tr className="bg-slate-100/80 border-t border-slate-200">
-                    <td colSpan={3} className="py-2 px-4 font-semibold text-slate-900">
+                    <td colSpan={4} className="py-2 px-4 font-semibold text-slate-900">
                       <div className="flex flex-wrap items-center gap-2">
                         <span>{group.party}</span>
                         <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-medium text-slate-600 border border-slate-200">
@@ -543,6 +544,18 @@ export const ReceivablesPayablesModule: React.FC<Props> = ({ mode, state, applyA
                 const hasItemPayments = isCxC
                   ? state.receivablePayments.some((p) => p.cxcId === item.id)
                   : state.payablePayments.some((p) => p.cxpId === item.id);
+                const linkedDocLines = isCxC
+                  ? state.sales.find((s) => s.id === (item as Receivable).ventaId)?.lineas
+                  : state.purchases.find((p) => p.id === (item as Payable).compraId)?.lineas;
+                const lineLabel =
+                  linkedDocLines && linkedDocLines.length > 0
+                    ? getBusinessLineNamesForCategoryIds(
+                        state,
+                        linkedDocLines.map((l) => l.categoriaId)
+                      ).join(', ') || 'General'
+                    : isManual
+                      ? 'Manual / Saldo Inicial'
+                      : 'General';
 
                 return (
                   <tr key={item.id} className="hover:bg-slate-50/70">
@@ -558,6 +571,11 @@ export const ReceivablesPayablesModule: React.FC<Props> = ({ mode, state, applyA
                       <span className="block text-[10px] text-slate-400">Ref: {docRef}</span>
                     </td>
                     <td className="py-2.5 px-4 font-medium text-slate-900">{party}</td>
+                    <td className="py-2.5 px-4">
+                      <span className="inline-block rounded bg-blue-50 px-2 py-0.5 text-[10px] font-medium text-[#1E3A8A]">
+                        {lineLabel}
+                      </span>
+                    </td>
                     <td className="py-2.5 px-4 text-slate-600">
                       {formatDateNI(item.fechaEmision)} →{' '}
                       <span className={overdue ? 'font-semibold text-rose-600' : ''}>
@@ -884,6 +902,23 @@ export const ReceivablesPayablesModule: React.FC<Props> = ({ mode, state, applyA
                   <span className="text-[10px] uppercase text-slate-400">Saldo Pendiente</span>
                   <p className="font-bold text-rose-700">
                     {formatMoney(viewingItem.saldoPendienteNIO, cur, rate)}
+                  </p>
+                </div>
+                <div className="col-span-2 sm:col-span-3">
+                  <span className="text-[10px] uppercase text-slate-400">Línea de Negocio</span>
+                  <p className="font-semibold text-[#1E3A8A]">
+                    {(() => {
+                      const docLines = linkedSale?.lineas || linkedPurchase?.lineas;
+                      if (docLines && docLines.length > 0) {
+                        return (
+                          getBusinessLineNamesForCategoryIds(
+                            state,
+                            docLines.map((l) => l.categoriaId)
+                          ).join(', ') || 'General'
+                        );
+                      }
+                      return viewingItem.origen === 'Manual' ? 'Manual / Saldo Inicial' : 'General';
+                    })()}
                   </p>
                 </div>
               </div>

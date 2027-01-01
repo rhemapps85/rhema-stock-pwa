@@ -2,7 +2,11 @@ import React, { useMemo, useState } from 'react';
 import { ArrowLeftRight, Edit2, Eye, Landmark, Lock, Plus, Trash2, Unlock } from 'lucide-react';
 import { Modal } from '../components/ui/Modal';
 import { SearchableSelect } from '../components/ui/SearchableSelect';
-import { ensureBusinessLines } from '../store/accounting';
+import {
+  ensureBusinessLines,
+  getBusinessLineLabelForCashFlow,
+  getBusinessLineNamesForCategoryIds,
+} from '../store/accounting';
 import {
   cancelPayablePayment,
   cancelPurchase,
@@ -459,6 +463,7 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
                 <th className="py-3 px-4">Fecha</th>
                 <th className="py-3 px-4">Naturaleza</th>
                 <th className="py-3 px-4">Rubro</th>
+                <th className="py-3 px-4">Línea</th>
                 <th className="py-3 px-4">Descripción</th>
                 <th className="py-3 px-4">Comprobante</th>
                 <th className="py-3 px-4 text-right">Monto</th>
@@ -468,6 +473,7 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
             <tbody className="divide-y divide-slate-100">
               {filteredFlow.map((c) => {
                 const isManual = !c.referenciaTipo || c.referenciaTipo === 'Manual';
+                const lineLabel = getBusinessLineLabelForCashFlow(state, c);
                 return (
                   <tr
                     key={c.id}
@@ -489,6 +495,11 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
                       </span>
                     </td>
                     <td className="py-2.5 px-4 font-medium text-slate-800">{c.rubro}</td>
+                    <td className="py-2.5 px-4">
+                      <span className="inline-block rounded bg-blue-50 px-2 py-0.5 text-[10px] font-medium text-[#1E3A8A]">
+                        {lineLabel}
+                      </span>
+                    </td>
                     <td className="py-2.5 px-4 text-slate-600">
                       {c.descripcion}
                       {c.diferencialCambiarioNIO !== undefined && c.diferencialCambiarioNIO !== 0 && (
@@ -1385,6 +1396,25 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
                 <div>
                   <span className="text-[10px] uppercase text-slate-500">Usuario</span>
                   <p className="font-medium text-slate-700">{viewingEntry.usuario}</p>
+                </div>
+                <div className="col-span-2 sm:col-span-3">
+                  <span className="text-[10px] uppercase text-slate-500">Línea de Negocio</span>
+                  <p className="font-semibold text-[#1E3A8A]">
+                    {getBusinessLineLabelForCashFlow(state, viewingEntry)}
+                  </p>
+                  {viewingEntry.distribucionLineas && viewingEntry.distribucionLineas.length > 0 && (
+                    <div className="mt-1 flex flex-wrap gap-1.5">
+                      {viewingEntry.distribucionLineas.map((s, idx) => (
+                        <span
+                          key={idx}
+                          className="rounded bg-blue-50 px-2 py-0.5 text-[10px] font-medium text-[#1E3A8A]"
+                        >
+                          {getBusinessLineNamesForCategoryIds(state, [s.categoriaId])[0] || s.categoriaId}:{' '}
+                          {viewingEntry.monedaOriginal} {s.montoOriginal.toFixed(2)}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </div>
                 <div className="col-span-2 sm:col-span-3">
                   <span className="text-[10px] uppercase text-slate-500">Descripción</span>

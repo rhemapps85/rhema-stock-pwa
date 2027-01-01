@@ -77,6 +77,66 @@ export function resolveCategoryBusinessLineId(cat: Category | undefined): string
   return cat.lineaNegocioId || cat.categoriaPadreId || cat.id;
 }
 
+export function getBusinessLineNamesForCategoryIds(
+  state: Pick<AppState, 'businessLines' | 'categories'>,
+  categoryIds: Array<string | undefined>
+): string[] {
+  const lines = ensureBusinessLines(state);
+  const lineMap = new Map(lines.map((b) => [b.id, b.nombre]));
+  const catMap = new Map(state.categories.map((c) => [c.id, c]));
+  const result: string[] = [];
+  const seen = new Set<string>();
+  for (const rawId of categoryIds) {
+    if (!rawId) continue;
+    const cat = catMap.get(rawId);
+    const resolvedId = cat ? resolveCategoryBusinessLineId(cat) || rawId : rawId;
+    const name = lineMap.get(resolvedId) || cat?.nombre;
+    if (name && !seen.has(name)) {
+      seen.add(name);
+      result.push(name);
+    }
+  }
+  return result;
+}
+
+export function getBusinessLineLabelForCashFlow(
+  state: Pick<AppState, 'businessLines' | 'categories' | 'sales' | 'purchases'>,
+  entry: CashFlowEntry
+): string {
+  if (entry.distribucionLineas && entry.distribucionLineas.length > 0) {
+    const names = getBusinessLineNamesForCategoryIds(
+      state,
+      entry.distribucionLineas.map((s) => s.categoriaId)
+    );
+    return names.length > 0 ? `Prorrateo: ${names.join(', ')}` : 'Prorrateado';
+  }
+  if (entry.categoriaId) {
+    const names = getBusinessLineNamesForCategoryIds(state, [entry.categoriaId]);
+    return names[0] || 'General';
+  }
+  if (entry.referenciaTipo === 'Venta' && entry.referenciaId) {
+    const sale = state.sales.find((s) => s.id === entry.referenciaId);
+    if (sale) {
+      const names = getBusinessLineNamesForCategoryIds(
+        state,
+        sale.lineas.map((l) => l.categoriaId)
+      );
+      if (names.length > 0) return names.join(', ');
+    }
+  }
+  if (entry.referenciaTipo === 'Compra' && entry.referenciaId) {
+    const purchase = state.purchases.find((p) => p.id === entry.referenciaId);
+    if (purchase) {
+      const names = getBusinessLineNamesForCategoryIds(
+        state,
+        purchase.lineas.map((l) => l.categoriaId)
+      );
+      if (names.length > 0) return names.join(', ');
+    }
+  }
+  return 'General';
+}
+
 function resolveAccount(accounts: AccountingAccount[], codigo: string): AccountingAccount {
   return (
     accounts.find((a) => a.codigo === codigo) ||

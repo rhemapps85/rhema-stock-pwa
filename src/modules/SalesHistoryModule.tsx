@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Edit2, Eye, History, Printer, Search, Trash2 } from 'lucide-react';
 import { SaleTicketModal } from '../components/SaleTicketModal';
 import { Modal } from '../components/ui/Modal';
+import { getBusinessLineNamesForCategoryIds } from '../store/accounting';
 import { cancelSale } from '../store/engine';
 import type { ActionResult } from '../store/engine';
 import type { AppState, Sale } from '../types/domain';
@@ -139,6 +140,7 @@ export const SalesHistoryModule: React.FC<Props> = ({ state, applyAction, onEdit
                 <th className="py-3 px-4">Fecha</th>
                 <th className="py-3 px-4">Cliente</th>
                 <th className="py-3 px-4">Detalle</th>
+                <th className="py-3 px-4">Línea</th>
                 <th className="py-3 px-4">Método</th>
                 <th className="py-3 px-4">Estado Pago</th>
                 <th className="py-3 px-4 text-right">Total</th>
@@ -162,6 +164,14 @@ export const SalesHistoryModule: React.FC<Props> = ({ state, applyAction, onEdit
                   <td className="py-2.5 px-4 text-slate-600 max-w-[220px]">
                     <span className="line-clamp-2">
                       {s.lineas.map((l) => `${l.cantidad}x ${l.productoNombre}`).join(', ')}
+                    </span>
+                  </td>
+                  <td className="py-2.5 px-4">
+                    <span className="inline-block rounded bg-blue-50 px-2 py-0.5 text-[10px] font-medium text-[#1E3A8A]">
+                      {getBusinessLineNamesForCategoryIds(
+                        state,
+                        s.lineas.map((l) => l.categoriaId)
+                      ).join(', ') || 'General'}
                     </span>
                   </td>
                   <td className="py-2.5 px-4 text-slate-600">
@@ -239,7 +249,7 @@ export const SalesHistoryModule: React.FC<Props> = ({ state, applyAction, onEdit
               ))}
               {filteredSales.length === 0 && (
                 <tr>
-                  <td colSpan={8} className="py-10 text-center text-xs text-slate-400">
+                  <td colSpan={9} className="py-10 text-center text-xs text-slate-400">
                     No hay ventas que coincidan con el filtro.
                   </td>
                 </tr>
@@ -288,6 +298,15 @@ export const SalesHistoryModule: React.FC<Props> = ({ state, applyAction, onEdit
                 <span className="text-[10px] uppercase text-slate-400">Moneda / T.C.</span>
                 <p className="font-medium text-slate-800">
                   {viewingSale.moneda} · C$ {viewingSale.tasaCambio.toFixed(4)}
+                </p>
+              </div>
+              <div className="col-span-2 sm:col-span-3">
+                <span className="text-[10px] uppercase text-slate-400">Línea de Negocio</span>
+                <p className="font-semibold text-[#1E3A8A]">
+                  {getBusinessLineNamesForCategoryIds(
+                    state,
+                    viewingSale.lineas.map((l) => l.categoriaId)
+                  ).join(', ') || 'General'}
                 </p>
               </div>
             </div>

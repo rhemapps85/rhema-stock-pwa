@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { ArrowRightCircle, Edit2, Eye, Plus, Trash2 } from 'lucide-react';
 import { Modal } from '../components/ui/Modal';
 import { SearchableSelect } from '../components/ui/SearchableSelect';
+import { getBusinessLineNamesForCategoryIds } from '../store/accounting';
 import {
   createOrder,
   deleteOrder,
@@ -209,6 +210,7 @@ export const OrdersModule: React.FC<Props> = ({ state, applyAction }) => {
               <tr className="border-b border-slate-200 bg-slate-50/70 text-[11px] uppercase tracking-wider text-slate-500">
                 <th className="py-3 px-4">No.</th>
                 <th className="py-3 px-4">Cliente</th>
+                <th className="py-3 px-4">Línea</th>
                 <th className="py-3 px-4">Entrega</th>
                 <th className="py-3 px-4">Reserva</th>
                 <th className="py-3 px-4">Estado</th>
@@ -223,6 +225,14 @@ export const OrdersModule: React.FC<Props> = ({ state, applyAction }) => {
                   <td className="py-2.5 px-4">
                     <p className="font-medium text-slate-900">{o.cliente}</p>
                     {o.telefono && <p className="text-[11px] text-slate-400">{o.telefono}</p>}
+                  </td>
+                  <td className="py-2.5 px-4">
+                    <span className="inline-block rounded bg-blue-50 px-2 py-0.5 text-[10px] font-medium text-[#1E3A8A]">
+                      {getBusinessLineNamesForCategoryIds(
+                        state,
+                        o.lineas.map((l) => l.categoriaId)
+                      ).join(', ') || 'General'}
+                    </span>
                   </td>
                   <td className="py-2.5 px-4 text-slate-600">
                     {o.fechaEntrega ? formatDateNI(o.fechaEntrega) : '—'}
@@ -611,6 +621,15 @@ export const OrdersModule: React.FC<Props> = ({ state, applyAction }) => {
                 <span className="text-[10px] uppercase text-slate-400">Venta Generada</span>
                 <p className="font-medium text-slate-800">
                   {viewingOrder.ventaIdGenerada || 'Pendiente'}
+                </p>
+              </div>
+              <div className="col-span-2 sm:col-span-3">
+                <span className="text-[10px] uppercase text-slate-400">Línea de Negocio</span>
+                <p className="font-semibold text-[#1E3A8A]">
+                  {getBusinessLineNamesForCategoryIds(
+                    state,
+                    viewingOrder.lineas.map((l) => l.categoriaId)
+                  ).join(', ') || 'General'}
                 </p>
               </div>
             </div>

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Edit2, Eye, ImagePlus, Plus, Search, ShoppingBag, Trash2 } from 'lucide-react';
 import { Modal } from '../components/ui/Modal';
 import { SearchableSelect } from '../components/ui/SearchableSelect';
+import { getBusinessLineNamesForCategoryIds } from '../store/accounting';
 import {
   cancelPurchase,
   registerPurchase,
@@ -296,6 +297,7 @@ export const PurchasesModule: React.FC<Props> = ({
                 <th className="py-3 px-4">No.</th>
                 <th className="py-3 px-4">Fecha</th>
                 <th className="py-3 px-4">Proveedor</th>
+                <th className="py-3 px-4">Línea</th>
                 <th className="py-3 px-4">Método</th>
                 <th className="py-3 px-4">Estado Pago</th>
                 <th className="py-3 px-4 text-right">Total</th>
@@ -319,6 +321,14 @@ export const PurchasesModule: React.FC<Props> = ({
                         Con foto de soporte
                       </span>
                     )}
+                  </td>
+                  <td className="py-2.5 px-4">
+                    <span className="inline-block rounded bg-blue-50 px-2 py-0.5 text-[10px] font-medium text-[#1E3A8A]">
+                      {getBusinessLineNamesForCategoryIds(
+                        state,
+                        p.lineas.map((l) => l.categoriaId)
+                      ).join(', ') || 'General'}
+                    </span>
                   </td>
                   <td className="py-2.5 px-4 text-slate-600">{p.metodoPago}</td>
                   <td className="py-2.5 px-4">
@@ -782,6 +792,15 @@ export const PurchasesModule: React.FC<Props> = ({
                 <span className="text-[10px] uppercase text-slate-400">Moneda / T.C.</span>
                 <p className="font-medium text-slate-800">
                   {viewingPurchase.moneda} · C$ {viewingPurchase.tasaCambio.toFixed(4)}
+                </p>
+              </div>
+              <div className="col-span-2 sm:col-span-3">
+                <span className="text-[10px] uppercase text-slate-400">Línea de Negocio</span>
+                <p className="font-semibold text-[#1E3A8A]">
+                  {getBusinessLineNamesForCategoryIds(
+                    state,
+                    viewingPurchase.lineas.map((l) => l.categoriaId)
+                  ).join(', ') || 'General'}
                 </p>
               </div>
             </div>

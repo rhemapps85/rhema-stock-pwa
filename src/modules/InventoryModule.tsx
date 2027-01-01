@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { Modal } from '../components/ui/Modal';
 import { SearchableSelect } from '../components/ui/SearchableSelect';
-import { ensureBusinessLines } from '../store/accounting';
+import { ensureBusinessLines, getBusinessLineNamesForCategoryIds } from '../store/accounting';
 import {
   adjustStock,
   deleteCategory,
@@ -870,6 +870,7 @@ export const InventoryModule: React.FC<Props> = ({ state, applyAction }) => {
                   <tr className="border-b border-slate-200 bg-slate-50/70 text-[11px] uppercase tracking-wider text-slate-500">
                     <th className="py-3 px-4 font-semibold">Fecha</th>
                     <th className="py-3 px-4 font-semibold">Producto</th>
+                    <th className="py-3 px-4 font-semibold">Línea</th>
                     <th className="py-3 px-4 font-semibold">Tipo</th>
                     <th className="py-3 px-4 font-semibold text-right">Cantidad</th>
                     <th className="py-3 px-4 font-semibold text-right">Anterior → Nuevo</th>
@@ -878,7 +879,12 @@ export const InventoryModule: React.FC<Props> = ({ state, applyAction }) => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {filteredMovements.map((m) => (
+                  {filteredMovements.map((m) => {
+                    const prod = state.products.find((p) => p.id === m.productoId);
+                    const lineLabel =
+                      getBusinessLineNamesForCategoryIds(state, [prod?.categoriaId]).join(', ') ||
+                      'General';
+                    return (
                     <tr
                       key={m.id}
                       onClick={() => setViewingMovement(m)}
@@ -886,6 +892,11 @@ export const InventoryModule: React.FC<Props> = ({ state, applyAction }) => {
                     >
                       <td className="py-2.5 px-4 text-slate-600">{formatDateTimeNI(m.fecha)}</td>
                       <td className="py-2.5 px-4 font-medium text-slate-900">{m.productoNombre}</td>
+                      <td className="py-2.5 px-4">
+                        <span className="inline-block rounded bg-blue-50 px-2 py-0.5 text-[10px] font-medium text-[#1E3A8A]">
+                          {lineLabel}
+                        </span>
+                      </td>
                       <td className="py-2.5 px-4">
                         <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
                           {m.tipo}
@@ -921,10 +932,11 @@ export const InventoryModule: React.FC<Props> = ({ state, applyAction }) => {
                         </button>
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                   {filteredMovements.length === 0 && (
                     <tr>
-                      <td colSpan={7} className="py-10 text-center text-xs text-slate-400">
+                      <td colSpan={8} className="py-10 text-center text-xs text-slate-400">
                         No hay movimientos que coincidan con el filtro.
                       </td>
                     </tr>
@@ -1574,6 +1586,18 @@ export const InventoryModule: React.FC<Props> = ({ state, applyAction }) => {
                 <div>
                   <span className="text-[10px] uppercase text-slate-400">Usuario</span>
                   <p className="font-medium text-slate-800">{viewingMovement.usuario}</p>
+                </div>
+                <div>
+                  <span className="text-[10px] uppercase text-slate-400">Línea de Negocio</span>
+                  <p className="font-semibold text-[#1E3A8A]">
+                    {(() => {
+                      const prod = state.products.find((p) => p.id === viewingMovement.productoId);
+                      return (
+                        getBusinessLineNamesForCategoryIds(state, [prod?.categoriaId]).join(', ') ||
+                        'General'
+                      );
+                    })()}
+                  </p>
                 </div>
                 <div>
                   <span className="text-[10px] uppercase text-slate-400">Cantidad</span>

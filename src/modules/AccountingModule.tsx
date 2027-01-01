@@ -36,7 +36,7 @@ interface Props {
 type AccountingTab = 'diario' | 'mayor' | 'balanza' | 'estados';
 
 export const AccountingModule: React.FC<Props> = ({ state, applyAction }) => {
-  const [subTab, setSubTab] = useState<AccountingTab>('diario');
+  const [subTab, setSubTab] = useState<AccountingTab>('estados');
   const [monthFilter, setMonthFilter] = useState<string>('');
   const [search, setSearch] = useState('');
   const [originFilter, setOriginFilter] = useState<string>('ALL');
