@@ -124,15 +124,12 @@ export const AccountingModule: React.FC<Props> = ({ state, applyAction }) => {
 
   const lineAccountIds = useMemo(() => {
     if (!selectedBusinessLine) return undefined;
-    const ids = new Set<string>([
-      selectedBusinessLine.cuentaIngresoId || 'ACC-4101',
-      selectedBusinessLine.cuentaCostoId || 'ACC-5101',
+    return new Set<string>([
+      'ACC-4101',
+      'ACC-5101',
+      'ACC-6101',
       selectedBusinessLine.cuentaInventarioId || 'ACC-1103',
     ]);
-    if (selectedBusinessLine.cuentaGastoId) {
-      ids.add(selectedBusinessLine.cuentaGastoId);
-    }
-    return ids;
   }, [selectedBusinessLine]);
 
   const incomeStatement = useMemo(

@@ -1357,87 +1357,35 @@ export const InventoryModule: React.FC<Props> = ({ state, applyAction }) => {
             Permitir venta sin stock (heredable por sus productos)
           </label>
           <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2.5">
-            <p className="text-[11px] font-semibold text-slate-800">
-              Integración Contable de esta Línea de Negocio
-            </p>
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-              <div>
-                <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                  Cuenta de Ventas (Ingreso)
-                </label>
-                <select
-                  value={catForm.cuentaIngresoId}
-                  onChange={(e) => setCatForm((f) => ({ ...f, cuentaIngresoId: e.target.value }))}
-                  className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5"
-                >
-                  {accountingAccounts
-                    .filter((a) => a.activo && a.tipo === 'Ingreso')
-                    .map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.codigo} · {a.nombre}
-                      </option>
-                    ))}
-                </select>
-              </div>
-              <div>
-                <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                  Cuenta Costo de Ventas
-                </label>
-                <select
-                  value={catForm.cuentaCostoId}
-                  onChange={(e) => setCatForm((f) => ({ ...f, cuentaCostoId: e.target.value }))}
-                  className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5"
-                >
-                  {accountingAccounts
-                    .filter((a) => a.activo && a.tipo === 'Costo')
-                    .map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.codigo} · {a.nombre}
-                      </option>
-                    ))}
-                </select>
-              </div>
-              <div>
-                <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                  Cuenta de Inventario
-                </label>
-                <select
-                  value={catForm.cuentaInventarioId}
-                  onChange={(e) =>
-                    setCatForm((f) => ({ ...f, cuentaInventarioId: e.target.value }))
-                  }
-                  className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5"
-                >
-                  {accountingAccounts
-                    .filter((a) => a.activo && a.tipo === 'Activo')
-                    .map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.codigo} · {a.nombre}
-                      </option>
-                    ))}
-                </select>
-              </div>
-              <div>
-                <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                  Cuenta de Gastos (Opcional)
-                </label>
-                <select
-                  value={catForm.cuentaGastoId}
-                  onChange={(e) =>
-                    setCatForm((f) => ({ ...f, cuentaGastoId: e.target.value }))
-                  }
-                  className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5"
-                >
-                  <option value="">General / Según rubro</option>
-                  {accountingAccounts
-                    .filter((a) => a.activo && a.tipo === 'Gasto')
-                    .map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.codigo} · {a.nombre}
-                      </option>
-                    ))}
-                </select>
-              </div>
+            <div className="flex flex-col gap-0.5">
+              <p className="text-[11px] font-semibold text-slate-800">
+                Cuenta Contable de Inventario (para Balance General)
+              </p>
+              <p className="text-[11px] text-slate-500">
+                Las ventas (<span className="font-mono">4101</span>), costos (
+                <span className="font-mono">5101</span>) y gastos (<span className="font-mono">6101</span>)
+                se unifican y se separan automáticamente por Línea de Negocio.
+              </p>
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                Cuenta de Inventario
+              </label>
+              <select
+                value={catForm.cuentaInventarioId}
+                onChange={(e) =>
+                  setCatForm((f) => ({ ...f, cuentaInventarioId: e.target.value }))
+                }
+                className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5"
+              >
+                {accountingAccounts
+                  .filter((a) => a.activo && a.tipo === 'Activo')
+                  .map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.codigo} · {a.nombre}
+                    </option>
+                  ))}
+              </select>
             </div>
           </div>
           <div className="flex justify-end gap-2 pt-2">

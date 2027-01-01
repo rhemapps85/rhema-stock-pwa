@@ -189,9 +189,8 @@ export function buildSaleJournalEntry(
       const rawSubtotalSum = sale.lineas.reduce((acc, l) => acc + l.subtotalNIO, 0);
       const revByAcc = new Map<string, { acc: AccountingAccount; categoriaId?: string; amount: number }>();
       if (sale.lineas.length > 0 && rawSubtotalSum > 0) {
+        const revAcc = resolveAccount(accounts, '4101');
         for (const l of sale.lineas) {
-          const cat = catMap.get(l.categoriaId);
-          const revAcc = resolveAccountByIdOrCode(accounts, cat?.cuentaIngresoId, '4101');
           const key = `${revAcc.id}::${l.categoriaId || ''}`;
           const share = round2((l.subtotalNIO / rawSubtotalSum) * ventasNetas);
           const existing = revByAcc.get(key);
@@ -228,11 +227,11 @@ export function buildSaleJournalEntry(
     if (sale.lineas.length > 0 && rawCogsSum > 0) {
       const cogsByAcc = new Map<string, { acc: AccountingAccount; categoriaId?: string; amount: number }>();
       const invByAcc = new Map<string, { acc: AccountingAccount; categoriaId?: string; amount: number }>();
+      const cogsAcc = resolveAccount(accounts, '5101');
       for (const l of sale.lineas) {
         const lineCogs = round2((l.cantidad * l.costoUnitarioNIO / rawCogsSum) * costoTotal);
         if (lineCogs <= 0) continue;
         const cat = catMap.get(l.categoriaId);
-        const cogsAcc = resolveAccountByIdOrCode(accounts, cat?.cuentaCostoId, '5101');
         const invAcc = resolveAccountByIdOrCode(accounts, cat?.cuentaInventarioId, '1103');
         const cogsKey = `${cogsAcc.id}::${l.categoriaId || ''}`;
         const invKey = `${invAcc.id}::${l.categoriaId || ''}`;

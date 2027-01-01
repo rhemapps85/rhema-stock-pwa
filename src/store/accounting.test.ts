@@ -145,15 +145,13 @@ describe('Accounting Engine (Partida Doble)', () => {
     expect(delRes.state.journalEntries?.some((j) => j.origenId === payId)).toBe(false);
   });
 
-  it('routes purchases, sales, and COGS to category-specific business line accounts and supports filtered P&L', () => {
+  it('routes inventory to category-specific account while unifying sales (4101) and COGS (5101) by business line', () => {
     const demo = createPaletasDemoState();
     const amazonCat = {
       ...demo.categories[0],
       id: 'CAT-AMZ',
       nombre: 'Artículos Amazon',
       prefijoSku: 'AMZ',
-      cuentaIngresoId: 'ACC-4103',
-      cuentaCostoId: 'ACC-5102',
       cuentaInventarioId: 'ACC-1104',
     };
     const amazonProd = {
@@ -183,13 +181,19 @@ describe('Accounting Engine (Partida Doble)', () => {
     });
     expect(saleRes.ok).toBe(true);
     const entry = saleRes.state.journalEntries?.[0];
-    expect(entry?.lineas.find((l) => l.cuentaCodigo === '4103')?.haberNIO).toBe(900);
-    expect(entry?.lineas.find((l) => l.cuentaCodigo === '5102')?.debeNIO).toBe(400);
-    expect(entry?.lineas.find((l) => l.cuentaCodigo === '1104')?.haberNIO).toBe(400);
+    expect(entry?.lineas.find((l) => l.cuentaCodigo === '4101' && l.categoriaId === 'CAT-AMZ')?.haberNIO).toBe(900);
+    expect(entry?.lineas.find((l) => l.cuentaCodigo === '5101' && l.categoriaId === 'CAT-AMZ')?.debeNIO).toBe(400);
+    expect(entry?.lineas.find((l) => l.cuentaCodigo === '1104' && l.categoriaId === 'CAT-AMZ')?.haberNIO).toBe(400);
 
     const accounts = ensureAccountingAccounts(saleRes.state);
-    const lineFilter = new Set(['ACC-4103', 'ACC-5102', 'ACC-1104']);
-    const linePnl = computeIncomeStatement(accounts, saleRes.state.journalEntries || [], undefined, lineFilter);
+    const lineFilter = new Set(['ACC-4101', 'ACC-5101', 'ACC-6101', 'ACC-1104']);
+    const linePnl = computeIncomeStatement(
+      accounts,
+      saleRes.state.journalEntries || [],
+      undefined,
+      lineFilter,
+      'CAT-AMZ'
+    );
     expect(linePnl.totalIngresos).toBe(900);
     expect(linePnl.costoVentas).toBe(400);
     expect(linePnl.utilidadBruta).toBe(500);
