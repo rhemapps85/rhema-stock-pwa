@@ -159,12 +159,76 @@ export const AccountingModule: React.FC<Props> = ({ state, applyAction }) => {
       computeBalanceSheet(
         accounts,
         enrichedEntries,
-        monthFilter || undefined,
-        undefined,
-        matchingCategoryIds
+        monthFilter || undefined
       ),
-    [accounts, enrichedEntries, monthFilter, matchingCategoryIds]
+    [accounts, enrichedEntries, monthFilter]
   );
+
+  const lineBalanceSummary = useMemo(() => {
+    if (!selectedBusinessLine || !matchingCategoryIds) return null;
+
+    const upToEntries = monthFilter
+      ? enrichedEntries.filter((e) => e.fecha.slice(0, 7) <= monthFilter)
+      : enrichedEntries;
+    const tb = computeTrialBalance(accounts, upToEntries, undefined, {
+      categoryId: matchingCategoryIds,
+    });
+    const inventarioNIO = round2(
+      tb.rows
+        .filter(
+          (r) =>
+            r.account.tipo === 'Activo' &&
+            r.account.codigo.startsWith('110') &&
+            r.account.codigo !== '1101' &&
+            r.account.codigo !== '1102'
+        )
+        .reduce((sum, r) => sum + r.saldoNeto, 0)
+    );
+
+    const salesById = new Map(state.sales.map((s) => [s.id, s]));
+    const cxcNIO = round2(
+      state.receivables.reduce((sum, rec) => {
+        if (rec.saldoPendienteNIO <= 0) return sum;
+        const sale = rec.ventaId ? salesById.get(rec.ventaId) : undefined;
+        if (!sale || !sale.lineas.length) return sum;
+        const totalSaleSubtotals = sale.lineas.reduce((s, l) => s + l.subtotalNIO, 0);
+        if (totalSaleSubtotals <= 0) return sum;
+        const lineSubtotal = sale.lineas
+          .filter((l) => matchingCategoryIds.has(l.categoriaId))
+          .reduce((s, l) => s + l.subtotalNIO, 0);
+        if (lineSubtotal <= 0) return sum;
+        return sum + rec.saldoPendienteNIO * (lineSubtotal / totalSaleSubtotals);
+      }, 0)
+    );
+
+    const purchasesById = new Map(state.purchases.map((p) => [p.id, p]));
+    const cxpNIO = round2(
+      state.payables.reduce((sum, pay) => {
+        if (pay.saldoPendienteNIO <= 0) return sum;
+        const purchase = pay.compraId ? purchasesById.get(pay.compraId) : undefined;
+        if (!purchase || !purchase.lineas.length) return sum;
+        const totalPurchaseSubtotals = purchase.lineas.reduce((s, l) => s + l.subtotalNIO, 0);
+        if (totalPurchaseSubtotals <= 0) return sum;
+        const lineSubtotal = purchase.lineas
+          .filter((l) => matchingCategoryIds.has(l.categoriaId))
+          .reduce((s, l) => s + l.subtotalNIO, 0);
+        if (lineSubtotal <= 0) return sum;
+        return sum + pay.saldoPendienteNIO * (lineSubtotal / totalPurchaseSubtotals);
+      }, 0)
+    );
+
+    return { inventarioNIO, cxcNIO, cxpNIO };
+  }, [
+    selectedBusinessLine,
+    matchingCategoryIds,
+    monthFilter,
+    enrichedEntries,
+    accounts,
+    state.receivables,
+    state.sales,
+    state.payables,
+    state.purchases,
+  ]);
 
   // Libro Mayor for selectedAccountId
   const ledgerData = useMemo(() => {
@@ -778,13 +842,43 @@ export const AccountingModule: React.FC<Props> = ({ state, applyAction }) => {
             <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-3 text-xs">
               <div className="border-b border-slate-200 pb-2.5">
                 <h3 className="text-sm font-bold text-slate-900">
-                  Balance General
-                  {selectedBusinessLine ? ` · ${selectedBusinessLine.nombre}` : ' · Consolidado'}
+                  Balance General · Consolidado del Negocio
                 </h3>
                 <p className="text-[11px] text-slate-500">
                   {monthFilter ? `Acumulado hasta cierre de ${monthFilter}` : 'Saldos acumulados actuales'}
+                  {selectedBusinessLine
+                    ? ' · Siempre cuadrado porque Caja, Bancos, Tarjetas y Capital son cuentas compartidas'
+                    : ''}
                 </p>
               </div>
+
+              {selectedBusinessLine && lineBalanceSummary && (
+                <div className="rounded-lg border border-sky-200 bg-sky-50/70 p-3 space-y-2">
+                  <div className="text-[11px] font-semibold text-sky-900">
+                    Saldos propios de la línea · {selectedBusinessLine.nombre}
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    <div className="rounded-md bg-white/80 border border-sky-100 px-2.5 py-1.5">
+                      <div className="text-[10px] text-slate-500">Inventario ({selectedBusinessLine.nombre})</div>
+                      <div className="font-mono font-bold text-slate-900">
+                        {formatMoney(lineBalanceSummary.inventarioNIO, cur, rate)}
+                      </div>
+                    </div>
+                    <div className="rounded-md bg-white/80 border border-sky-100 px-2.5 py-1.5">
+                      <div className="text-[10px] text-slate-500">CxC de la Línea</div>
+                      <div className="font-mono font-bold text-emerald-700">
+                        {formatMoney(lineBalanceSummary.cxcNIO, cur, rate)}
+                      </div>
+                    </div>
+                    <div className="rounded-md bg-white/80 border border-sky-100 px-2.5 py-1.5">
+                      <div className="text-[10px] text-slate-500">CxP de la Línea</div>
+                      <div className="font-mono font-bold text-rose-700">
+                        {formatMoney(lineBalanceSummary.cxpNIO, cur, rate)}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
             <div className="space-y-3">
               <div>
                 <h4 className="font-bold text-slate-800 uppercase text-[11px] mb-1">Activos</h4>
