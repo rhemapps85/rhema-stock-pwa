@@ -1397,8 +1397,12 @@ export function registerManualCashFlow(
   let cleanSplits: CashFlowLineSplit[] | undefined;
   if (input.distribucionLineas && input.distribucionLineas.length > 0) {
     cleanSplits = input.distribucionLineas
-      .map((s) => ({ categoriaId: s.categoriaId, montoOriginal: round2(Number(s.montoOriginal) || 0) }))
-      .filter((s) => s.categoriaId && s.montoOriginal > 0);
+      .map((s) => ({
+        categoriaId: s.categoriaId || '',
+        ...(s.rubro?.trim() ? { rubro: s.rubro.trim() } : {}),
+        montoOriginal: round2(Number(s.montoOriginal) || 0),
+      }))
+      .filter((s) => (s.categoriaId || s.rubro) && s.montoOriginal > 0);
     const sumSplits = round2(cleanSplits.reduce((sum, s) => sum + s.montoOriginal, 0));
     if (cleanSplits.length === 0 || Math.abs(round2(sumSplits - input.montoOriginal)) > 0.01) {
       return {
@@ -2115,8 +2119,12 @@ export function updateManualCashFlow(
   let cleanSplits: CashFlowLineSplit[] | undefined;
   if (input.distribucionLineas && input.distribucionLineas.length > 0) {
     cleanSplits = input.distribucionLineas
-      .map((s) => ({ categoriaId: s.categoriaId, montoOriginal: round2(Number(s.montoOriginal) || 0) }))
-      .filter((s) => s.categoriaId && s.montoOriginal > 0);
+      .map((s) => ({
+        categoriaId: s.categoriaId || '',
+        ...(s.rubro?.trim() ? { rubro: s.rubro.trim() } : {}),
+        montoOriginal: round2(Number(s.montoOriginal) || 0),
+      }))
+      .filter((s) => (s.categoriaId || s.rubro) && s.montoOriginal > 0);
     const sumSplits = round2(cleanSplits.reduce((sum, s) => sum + s.montoOriginal, 0));
     if (cleanSplits.length === 0 || Math.abs(round2(sumSplits - input.montoOriginal)) > 0.01) {
       return {

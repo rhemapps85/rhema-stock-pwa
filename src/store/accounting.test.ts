@@ -497,6 +497,45 @@ describe('Accounting Engine (Partida Doble)', () => {
     expect(pnlB.totalGastos).toBe(400);
   });
 
+  it('supports multiple rubros and business lines in a single CashFlow entry', () => {
+    const demo = createPaletasDemoState();
+    const rebuilt = rebuildAccountingHistory(demo);
+    expect(rebuilt.ok).toBe(true);
+
+    const catA = rebuilt.state.categories[0];
+    const cashAcc = rebuilt.state.accounts.find((a) => a.activo && a.moneda === 'NIO')!;
+
+    const res = registerManualCashFlow(rebuilt.state, {
+      fecha: new Date().toISOString(),
+      tipo: 'EGRESO',
+      rubro: 'Varios rubros',
+      descripcion: 'Pago combinado factura servicios',
+      cuentaId: cashAcc.id,
+      moneda: 'NIO',
+      montoOriginal: 900,
+      distribucionLineas: [
+        { categoriaId: catA.id, rubro: 'Energía/Congeladores', montoOriginal: 500 },
+        { categoriaId: '', rubro: 'Internet/Telefonía', montoOriginal: 400 },
+      ],
+    });
+    expect(res.ok).toBe(true);
+
+    const entries = res.state.journalEntries || [];
+    const lastEntry = entries.find((e) =>
+      e.descripcion.includes('Pago combinado factura servicios')
+    )!;
+    expect(lastEntry).toBeDefined();
+    expect(lastEntry.totalDebeNIO).toBe(900);
+    expect(lastEntry.totalHaberNIO).toBe(900);
+
+    const energiaLine = lastEntry.lineas.find((l) => l.nota === 'Energía/Congeladores');
+    const internetLine = lastEntry.lineas.find((l) => l.nota === 'Internet/Telefonía');
+    expect(energiaLine?.debeNIO).toBe(500);
+    expect(energiaLine?.categoriaId).toBe(catA.id);
+    expect(internetLine?.debeNIO).toBe(400);
+    expect(internetLine?.categoriaId).toBeUndefined();
+  });
+
   it('separates BusinessLine (Parametrization) from product Category (Inventory) and rolls up P&L', () => {
     const demo = createPaletasDemoState();
     const rebuilt = rebuildAccountingHistory(demo);

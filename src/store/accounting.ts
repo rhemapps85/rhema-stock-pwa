@@ -541,7 +541,9 @@ export function buildManualCashFlowJournalEntry(
     const creditAcc = resolveAccountByIdOrCode(accounts, mappedAccId, fallbackCode);
     const destCode = resolveFundAccountCode(fundAccounts, entry.cuentaDestinoId);
     lineas.push(makeLine(accounts, destCode, monto, 0, entry.rubro));
-    const splits = (entry.distribucionLineas || []).filter((s) => s.categoriaId && s.montoOriginal > 0);
+    const splits = (entry.distribucionLineas || []).filter(
+      (s) => (s.categoriaId || s.rubro) && s.montoOriginal > 0
+    );
     const splitSum = splits.reduce((acc, s) => acc + s.montoOriginal, 0);
     if (splits.length > 0 && splitSum > 0) {
       let allocated = 0;
@@ -552,7 +554,18 @@ export function buildManualCashFlowJournalEntry(
           : round2((s.montoOriginal / splitSum) * monto);
         allocated = round2(allocated + share);
         if (share > 0) {
-          lineas.push(makeLineForAccount(creditAcc, 0, share, entry.rubro, s.categoriaId));
+          const lineRubro = s.rubro?.trim() || entry.rubro;
+          const lineLower = lineRubro.toLowerCase();
+          const lineFallback =
+            lineLower.includes('aporte') || lineLower.includes('capital') ? '3101' : '4201';
+          const lineCreditAcc = resolveAccountByIdOrCode(
+            accounts,
+            rubroAccountMap[lineRubro],
+            lineFallback
+          );
+          lineas.push(
+            makeLineForAccount(lineCreditAcc, 0, share, lineRubro, s.categoriaId || undefined)
+          );
         }
       });
     } else {
@@ -561,7 +574,9 @@ export function buildManualCashFlowJournalEntry(
   } else {
     const debitAcc = resolveAccountByIdOrCode(accounts, mappedAccId, '6101');
     const origCode = resolveFundAccountCode(fundAccounts, entry.cuentaOrigenId);
-    const splits = (entry.distribucionLineas || []).filter((s) => s.categoriaId && s.montoOriginal > 0);
+    const splits = (entry.distribucionLineas || []).filter(
+      (s) => (s.categoriaId || s.rubro) && s.montoOriginal > 0
+    );
     const splitSum = splits.reduce((acc, s) => acc + s.montoOriginal, 0);
     if (splits.length > 0 && splitSum > 0) {
       let allocated = 0;
@@ -572,7 +587,15 @@ export function buildManualCashFlowJournalEntry(
           : round2((s.montoOriginal / splitSum) * monto);
         allocated = round2(allocated + share);
         if (share > 0) {
-          lineas.push(makeLineForAccount(debitAcc, share, 0, entry.rubro, s.categoriaId));
+          const lineRubro = s.rubro?.trim() || entry.rubro;
+          const lineDebitAcc = resolveAccountByIdOrCode(
+            accounts,
+            rubroAccountMap[lineRubro],
+            '6101'
+          );
+          lineas.push(
+            makeLineForAccount(lineDebitAcc, share, 0, lineRubro, s.categoriaId || undefined)
+          );
         }
       });
     } else {

@@ -322,7 +322,24 @@ export function computeExpensesByRubro(cashFlow: CashFlowEntry[]): ExpenseByRubr
   const map = new Map<string, number>();
 
   for (const g of gastos) {
-    map.set(g.rubro, round2((map.get(g.rubro) || 0) + g.montoNIO));
+    const splits = (g.distribucionLineas || []).filter(
+      (s) => (s.categoriaId || s.rubro) && s.montoOriginal > 0
+    );
+    const splitSum = splits.reduce((acc, s) => acc + s.montoOriginal, 0);
+    if (splits.length > 0 && splitSum > 0) {
+      let allocated = 0;
+      splits.forEach((s, idx) => {
+        const isLast = idx === splits.length - 1;
+        const share = isLast
+          ? round2(g.montoNIO - allocated)
+          : round2((s.montoOriginal / splitSum) * g.montoNIO);
+        allocated = round2(allocated + share);
+        const rubroKey = s.rubro?.trim() || g.rubro;
+        map.set(rubroKey, round2((map.get(rubroKey) || 0) + share));
+      });
+    } else {
+      map.set(g.rubro, round2((map.get(g.rubro) || 0) + g.montoNIO));
+    }
   }
 
   return Array.from(map.entries())

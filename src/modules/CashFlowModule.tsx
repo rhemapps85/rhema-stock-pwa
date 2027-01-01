@@ -180,19 +180,32 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
       recurrencia: entry.recurrencia || 'Ninguna',
       categoriaId: hasSplits ? '__SPLIT__' : entry.categoriaId || '',
     });
-    setFlowSplits(hasSplits ? entry.distribucionLineas!.map((s) => ({ ...s })) : []);
+    setFlowSplits(
+      hasSplits
+        ? entry.distribucionLineas!.map((s) => ({ ...s, rubro: s.rubro || entry.rubro }))
+        : []
+    );
     setFlowModalOpen(true);
   };
 
   const handleSaveFlow = (e: React.FormEvent) => {
     e.preventDefault();
     const isSplit = flowForm.categoriaId === '__SPLIT__';
+    const distinctSplitRubros = isSplit
+      ? Array.from(new Set(flowSplits.map((s) => (s.rubro || flowForm.rubro).trim()).filter(Boolean)))
+      : [];
+    const effectiveRubro = isSplit
+      ? distinctSplitRubros.length > 1
+        ? 'Varios rubros'
+        : distinctSplitRubros[0] || flowForm.rubro
+      : flowForm.rubro;
     if (editingFlowId) {
       const ok = applyAction(
         (prev) =>
           updateManualCashFlow(prev, {
             id: editingFlowId,
             ...flowForm,
+            rubro: effectiveRubro,
             categoriaId: isSplit ? undefined : flowForm.categoriaId || undefined,
             distribucionLineas: isSplit ? flowSplits : undefined,
           }),
@@ -211,6 +224,7 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
         registerManualCashFlow(prev, {
           fecha: new Date().toISOString(),
           ...flowForm,
+          rubro: effectiveRubro,
           categoriaId: isSplit ? undefined : flowForm.categoriaId || undefined,
           distribucionLineas: isSplit ? flowSplits : undefined,
         }),
@@ -781,14 +795,16 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
                 value={flowForm.tipo}
                 onChange={(e) => {
                   const t = e.target.value as 'INGRESO' | 'EGRESO';
+                  const nextRubro =
+                    t === 'EGRESO'
+                      ? state.config.rubrosGasto[0] || 'Otros gastos'
+                      : state.config.rubrosIngreso[0] || 'Otros ingresos';
                   setFlowForm((f) => ({
                     ...f,
                     tipo: t,
-                    rubro:
-                      t === 'EGRESO'
-                        ? state.config.rubrosGasto[0] || 'Otros gastos'
-                        : state.config.rubrosIngreso[0] || 'Otros ingresos',
+                    rubro: nextRubro,
                   }));
+                  setFlowSplits((prev) => prev.map((s) => ({ ...s, rubro: nextRubro })));
                 }}
                 className="w-full rounded-lg border border-slate-200 px-3 py-2"
               >
@@ -798,14 +814,20 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
             </div>
             <div>
               <label className="block font-medium text-slate-700 mb-1">Rubro / Concepto</label>
-              <SearchableSelect
-                value={flowForm.rubro}
-                onChange={(val) => setFlowForm((f) => ({ ...f, rubro: val }))}
-                options={rubroOptions}
-                placeholder="Seleccionar rubro..."
-                searchPlaceholder="Buscar rubro o concepto..."
-                emptyText="No se encontró ese rubro"
-              />
+              {flowForm.categoriaId === '__SPLIT__' ? (
+                <div className="rounded-lg border border-blue-200 bg-blue-50/70 px-3 py-2 text-[11px] font-medium text-[#1E3A8A]">
+                  Definido por cada fila en el desglose
+                </div>
+              ) : (
+                <SearchableSelect
+                  value={flowForm.rubro}
+                  onChange={(val) => setFlowForm((f) => ({ ...f, rubro: val }))}
+                  options={rubroOptions}
+                  placeholder="Seleccionar rubro..."
+                  searchPlaceholder="Buscar rubro o concepto..."
+                  emptyText="No se encontró ese rubro"
+                />
+              )}
             </div>
           </div>
           <div>
@@ -821,15 +843,21 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
                   const activeLines = ensureBusinessLines(state).filter((b) => b.activo);
                   if (activeLines.length > 0) {
                     setFlowSplits(
-                      activeLines.slice(0, 2).map((b) => ({ categoriaId: b.id, montoOriginal: 0 }))
+                      activeLines.slice(0, 2).map((b) => ({
+                        categoriaId: b.id,
+                        rubro: flowForm.rubro,
+                        montoOriginal: 0,
+                      }))
                     );
+                  } else {
+                    setFlowSplits([{ categoriaId: '', rubro: flowForm.rubro, montoOriginal: 0 }]);
                   }
                 }
               }}
               className="w-full rounded-lg border border-slate-200 px-3 py-2"
             >
               <option value="">General / Todas las líneas</option>
-              <option value="__SPLIT__">Prorratear entre varias líneas (por monto)</option>
+              <option value="__SPLIT__">Desglosar por varios rubros y/o líneas (por monto)</option>
               {ensureBusinessLines(state)
                 .filter((b) => b.activo)
                 .map((b) => (
@@ -843,7 +871,7 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
             <div className="rounded-xl border border-blue-200 bg-blue-50/50 p-3 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-semibold text-[#1E3A8A]">
-                  Prorrateo por Línea de Negocio ({flowForm.moneda})
+                  Desglose por Rubro y Línea ({flowForm.moneda})
                 </span>
                 <div className="flex items-center gap-1.5">
                   <button
@@ -872,21 +900,39 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
                       const activeLines = ensureBusinessLines(state).filter((b) => b.activo);
                       const used = new Set(flowSplits.map((s) => s.categoriaId));
                       const nextLine = activeLines.find((b) => !used.has(b.id)) || activeLines[0];
-                      if (!nextLine) return;
                       setFlowSplits((prev) => [
                         ...prev,
-                        { categoriaId: nextLine.id, montoOriginal: 0 },
+                        {
+                          categoriaId: nextLine?.id || '',
+                          rubro: flowForm.rubro,
+                          montoOriginal: 0,
+                        },
                       ]);
                     }}
                     className="inline-flex items-center gap-1 rounded-md bg-[#1E3A8A] px-2 py-1 text-[11px] font-semibold text-white hover:bg-[#0F172A]"
                   >
-                    <Plus className="h-3 w-3" /> Línea
+                    <Plus className="h-3 w-3" /> Fila
                   </button>
                 </div>
               </div>
-              <div className="space-y-1.5">
+              <div className="space-y-2">
                 {flowSplits.map((sp, idx) => (
-                  <div key={idx} className="flex items-center gap-2">
+                  <div
+                    key={idx}
+                    className="grid grid-cols-1 sm:grid-cols-[1.2fr_1fr_auto_auto] items-center gap-1.5 rounded-lg border border-blue-100 bg-white/70 p-1.5"
+                  >
+                    <SearchableSelect
+                      value={sp.rubro || flowForm.rubro}
+                      onChange={(nextRubro) => {
+                        setFlowSplits((prev) =>
+                          prev.map((item, i) => (i === idx ? { ...item, rubro: nextRubro } : item))
+                        );
+                      }}
+                      options={rubroOptions}
+                      placeholder="Rubro..."
+                      searchPlaceholder="Buscar rubro..."
+                      emptyText="Sin resultados"
+                    />
                     <select
                       value={sp.categoriaId}
                       onChange={(e) => {
@@ -895,8 +941,9 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
                           prev.map((item, i) => (i === idx ? { ...item, categoriaId: nextCatId } : item))
                         );
                       }}
-                      className="flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"
+                      className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"
                     >
+                      <option value="">General / Todas</option>
                       {ensureBusinessLines(state)
                         .filter((b) => b.activo)
                         .map((b) => (
@@ -917,13 +964,13 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
                         );
                       }}
                       placeholder="Monto"
-                      className="w-28 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-right"
+                      className="w-full sm:w-24 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-right"
                     />
                     <button
                       type="button"
                       onClick={() => setFlowSplits((prev) => prev.filter((_, i) => i !== idx))}
-                      className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                      title="Quitar línea"
+                      className="justify-self-end rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                      title="Quitar fila"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -1404,15 +1451,21 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
                   </p>
                   {viewingEntry.distribucionLineas && viewingEntry.distribucionLineas.length > 0 && (
                     <div className="mt-1 flex flex-wrap gap-1.5">
-                      {viewingEntry.distribucionLineas.map((s, idx) => (
-                        <span
-                          key={idx}
-                          className="rounded bg-blue-50 px-2 py-0.5 text-[10px] font-medium text-[#1E3A8A]"
-                        >
-                          {getBusinessLineNamesForCategoryIds(state, [s.categoriaId])[0] || s.categoriaId}:{' '}
-                          {viewingEntry.monedaOriginal} {s.montoOriginal.toFixed(2)}
-                        </span>
-                      ))}
+                      {viewingEntry.distribucionLineas.map((s, idx) => {
+                        const lineName = s.categoriaId
+                          ? getBusinessLineNamesForCategoryIds(state, [s.categoriaId])[0] ||
+                            s.categoriaId
+                          : 'General';
+                        return (
+                          <span
+                            key={idx}
+                            className="rounded bg-blue-50 px-2 py-0.5 text-[10px] font-medium text-[#1E3A8A]"
+                          >
+                            {s.rubro ? `${s.rubro} · ` : ''}
+                            {lineName}: {viewingEntry.monedaOriginal} {s.montoOriginal.toFixed(2)}
+                          </span>
+                        );
+                      })}
                     </div>
                   )}
                 </div>

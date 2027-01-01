@@ -285,6 +285,7 @@ export interface PayablePayment {
 
 export interface CashFlowLineSplit {
   categoriaId: string;
+  rubro?: string;
   montoOriginal: number;
 }
 

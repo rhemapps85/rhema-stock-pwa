@@ -175,7 +175,11 @@ export const AccountingModule: React.FC<Props> = ({ state, applyAction }) => {
         let concepto = '';
         if (entry.origenTipo === 'CashFlow' && entry.origenId) {
           const cf = cashFlowById.get(entry.origenId);
-          concepto = cf?.rubro?.trim() || cf?.descripcion?.trim() || 'Movimiento de Caja';
+          concepto =
+            line.nota?.trim() ||
+            cf?.rubro?.trim() ||
+            cf?.descripcion?.trim() ||
+            'Movimiento de Caja';
         } else if (entry.origenTipo === 'Ajuste_Inventario') {
           concepto = line.nota?.trim() || 'Mermas y Ajustes de Inventario';
         } else {
