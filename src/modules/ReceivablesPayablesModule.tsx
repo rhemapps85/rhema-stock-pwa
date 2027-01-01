@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { DollarSign, Edit2, Eye, Plus, Trash2 } from 'lucide-react';
+import { DollarSign, Edit2, Eye, Plus, Search, Trash2, X } from 'lucide-react';
 import { Modal } from '../components/ui/Modal';
 import { SearchableSelect } from '../components/ui/SearchableSelect';
 import { ensureAccountingAccounts } from '../store/accounting';
@@ -28,6 +28,7 @@ interface Props {
 
 export const ReceivablesPayablesModule: React.FC<Props> = ({ mode, state, applyAction }) => {
   const isCxC = mode === 'cxc';
+  const [searchQuery, setSearchQuery] = useState('');
   const [selectedCxC, setSelectedCxC] = useState<Receivable | null>(null);
   const [selectedCxP, setSelectedCxP] = useState<Payable | null>(null);
   const [viewingItem, setViewingItem] = useState<Receivable | Payable | null>(null);
@@ -293,6 +294,22 @@ export const ReceivablesPayablesModule: React.FC<Props> = ({ mode, state, applyA
       };
     }, [items, isCxC]);
 
+  const filteredGroups = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return groupedParties;
+    return groupedParties.filter((g) => {
+      if (g.party.toLowerCase().includes(q)) return true;
+      return g.items.some((item) => {
+        const ref = isCxC ? (item as Receivable).ventaNumero : (item as Payable).compraNumero;
+        return (
+          item.id.toLowerCase().includes(q) ||
+          (ref || '').toLowerCase().includes(q) ||
+          (item.concepto || '').toLowerCase().includes(q)
+        );
+      });
+    });
+  }, [groupedParties, searchQuery, isCxC]);
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -361,6 +378,40 @@ export const ReceivablesPayablesModule: React.FC<Props> = ({ mode, state, applyA
         </div>
       </div>
 
+      {/* Search Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="relative w-full sm:max-w-sm">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder={
+              isCxC
+                ? 'Buscar por cliente, factura o documento...'
+                : 'Buscar por proveedor, compra o documento...'
+            }
+            className="w-full rounded-xl border border-slate-200 bg-white pl-9 pr-8 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#1E3A8A] focus:outline-none"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              title="Limpiar búsqueda"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+        {searchQuery.trim() && (
+          <span className="text-xs text-slate-500">
+            Mostrando <span className="font-semibold text-slate-800">{filteredGroups.length}</span> de{' '}
+            {groupedParties.length} {isCxC ? 'clientes' : 'proveedores'}
+          </span>
+        )}
+      </div>
+
       <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
@@ -376,7 +427,16 @@ export const ReceivablesPayablesModule: React.FC<Props> = ({ mode, state, applyA
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {groupedParties.map((group) => (
+              {filteredGroups.length === 0 && (
+                <tr>
+                  <td colSpan={7} className="py-8 text-center text-slate-400">
+                    {searchQuery.trim()
+                      ? `No se encontraron resultados para "${searchQuery.trim()}".`
+                      : 'No hay registros todavía.'}
+                  </td>
+                </tr>
+              )}
+              {filteredGroups.map((group) => (
                 <React.Fragment key={group.party}>
                   <tr className="bg-slate-100/80 border-t border-slate-200">
                     <td colSpan={3} className="py-2 px-4 font-semibold text-slate-900">
