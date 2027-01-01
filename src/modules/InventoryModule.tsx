@@ -91,6 +91,7 @@ export const InventoryModule: React.FC<Props> = ({ state, applyAction }) => {
     cuentaIngresoId: 'ACC-4101',
     cuentaCostoId: 'ACC-5101',
     cuentaInventarioId: 'ACC-1103',
+    cuentaGastoId: '',
   });
 
   // Reassign modal
@@ -294,6 +295,7 @@ export const InventoryModule: React.FC<Props> = ({ state, applyAction }) => {
       cuentaIngresoId: 'ACC-4101',
       cuentaCostoId: 'ACC-5101',
       cuentaInventarioId: 'ACC-1103',
+      cuentaGastoId: '',
     });
     setCatModalOpen(true);
   };
@@ -312,6 +314,7 @@ export const InventoryModule: React.FC<Props> = ({ state, applyAction }) => {
       cuentaIngresoId: c.cuentaIngresoId || 'ACC-4101',
       cuentaCostoId: c.cuentaCostoId || 'ACC-5101',
       cuentaInventarioId: c.cuentaInventarioId || 'ACC-1103',
+      cuentaGastoId: c.cuentaGastoId || '',
     });
     setCatModalOpen(true);
   };
@@ -1407,6 +1410,27 @@ export const InventoryModule: React.FC<Props> = ({ state, applyAction }) => {
                 >
                   {accountingAccounts
                     .filter((a) => a.activo && a.tipo === 'Activo')
+                    .map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.codigo} · {a.nombre}
+                      </option>
+                    ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                  Cuenta de Gastos (Opcional)
+                </label>
+                <select
+                  value={catForm.cuentaGastoId}
+                  onChange={(e) =>
+                    setCatForm((f) => ({ ...f, cuentaGastoId: e.target.value }))
+                  }
+                  className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5"
+                >
+                  <option value="">General / Según rubro</option>
+                  {accountingAccounts
+                    .filter((a) => a.activo && a.tipo === 'Gasto')
                     .map((a) => (
                       <option key={a.id} value={a.id}>
                         {a.codigo} · {a.nombre}

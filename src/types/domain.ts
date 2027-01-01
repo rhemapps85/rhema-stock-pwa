@@ -54,6 +54,7 @@ export interface Category {
   cuentaIngresoId?: string;
   cuentaCostoId?: string;
   cuentaInventarioId?: string;
+  cuentaGastoId?: string;
 }
 
 export interface Product {
@@ -291,6 +292,7 @@ export interface CashFlowEntry {
   recurrencia?: 'Ninguna' | 'Semanal' | 'Quincenal' | 'Mensual';
   referenciaTipo?: 'Venta' | 'Compra' | 'Pago_CxC' | 'Pago_CxP' | 'Manual' | 'Transferencia';
   referenciaId?: string;
+  categoriaId?: string;
   usuario: string;
 }
 
@@ -389,6 +391,7 @@ export interface JournalLine {
   debeNIO: number;
   haberNIO: number;
   nota?: string;
+  categoriaId?: string;
 }
 
 export type JournalOriginType =

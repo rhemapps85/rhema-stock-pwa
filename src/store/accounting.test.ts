@@ -362,4 +362,67 @@ describe('Accounting Engine (Partida Doble)', () => {
     expect(delRes.ok).toBe(true);
     expect(delRes.state.accounts.some((a) => a.id === emptyAcc.id)).toBe(false);
   });
+
+  it('separates expenses, revenues, and costs by business line (categoriaId) in Income Statement', () => {
+    const demo = createPaletasDemoState();
+    const rebuilt = rebuildAccountingHistory(demo);
+    expect(rebuilt.ok).toBe(true);
+
+    const catA = rebuilt.state.categories[0];
+    const catB = rebuilt.state.categories[1];
+    const cashAcc = rebuilt.state.accounts.find((a) => a.activo)!;
+
+    // Register an expense assigned to catA and another assigned to catB
+    const expARes = registerManualCashFlow(rebuilt.state, {
+      fecha: new Date().toISOString(),
+      tipo: 'EGRESO',
+      rubro: 'Publicidad',
+      descripcion: 'Anuncio línea A',
+      cuentaId: cashAcc.id,
+      moneda: 'NIO',
+      montoOriginal: 300,
+      categoriaId: catA.id,
+    });
+    expect(expARes.ok).toBe(true);
+
+    const expBRes = registerManualCashFlow(expARes.state, {
+      fecha: new Date().toISOString(),
+      tipo: 'EGRESO',
+      rubro: 'Publicidad',
+      descripcion: 'Anuncio línea B',
+      cuentaId: cashAcc.id,
+      moneda: 'NIO',
+      montoOriginal: 500,
+      categoriaId: catB.id,
+    });
+    expect(expBRes.ok).toBe(true);
+
+    const lineAccountIdsA = new Set<string>([
+      catA.cuentaIngresoId || 'ACC-4101',
+      catA.cuentaCostoId || 'ACC-5101',
+      catA.cuentaInventarioId || 'ACC-1103',
+    ]);
+    const pnlA = computeIncomeStatement(
+      expBRes.state.accountingAccounts || [],
+      expBRes.state.journalEntries || [],
+      undefined,
+      lineAccountIdsA,
+      catA.id
+    );
+    expect(pnlA.totalGastos).toBe(300);
+
+    const lineAccountIdsB = new Set<string>([
+      catB.cuentaIngresoId || 'ACC-4101',
+      catB.cuentaCostoId || 'ACC-5101',
+      catB.cuentaInventarioId || 'ACC-1103',
+    ]);
+    const pnlB = computeIncomeStatement(
+      expBRes.state.accountingAccounts || [],
+      expBRes.state.journalEntries || [],
+      undefined,
+      lineAccountIdsB,
+      catB.id
+    );
+    expect(pnlB.totalGastos).toBe(500);
+  });
 });

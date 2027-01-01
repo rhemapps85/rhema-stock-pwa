@@ -143,6 +143,7 @@ export function upsertCategory(
     ...(category.cuentaIngresoId ? { cuentaIngresoId: category.cuentaIngresoId } : {}),
     ...(category.cuentaCostoId ? { cuentaCostoId: category.cuentaCostoId } : {}),
     ...(category.cuentaInventarioId ? { cuentaInventarioId: category.cuentaInventarioId } : {}),
+    ...(category.cuentaGastoId ? { cuentaGastoId: category.cuentaGastoId } : {}),
   };
 
   const categories = isEdit
@@ -1281,6 +1282,7 @@ export function registerManualCashFlow(
     montoOriginal: number;
     comprobante?: string;
     recurrencia?: 'Ninguna' | 'Semanal' | 'Quincenal' | 'Mensual';
+    categoriaId?: string;
     adminOverride?: boolean;
   }
 ): ActionResult {
@@ -1327,6 +1329,7 @@ export function registerManualCashFlow(
     comprobante: input.comprobante,
     recurrencia: input.recurrencia || 'Ninguna',
     referenciaTipo: 'Manual',
+    ...(input.categoriaId ? { categoriaId: input.categoriaId } : {}),
     usuario: state.config.usuarioActual,
   };
 
@@ -1964,6 +1967,7 @@ export function updateManualCashFlow(
     montoOriginal: number;
     comprobante?: string;
     recurrencia?: 'Ninguna' | 'Semanal' | 'Quincenal' | 'Mensual';
+    categoriaId?: string;
     adminOverride?: boolean;
   }
 ): ActionResult {
@@ -2035,6 +2039,7 @@ export function updateManualCashFlow(
     montoUSD: dual.montoUSD,
     comprobante: input.comprobante,
     recurrencia: input.recurrencia || 'Ninguna',
+    categoriaId: input.categoriaId || undefined,
   };
 
   const accountingAccounts = ensureAccountingAccounts(state);

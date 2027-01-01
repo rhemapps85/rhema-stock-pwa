@@ -63,6 +63,7 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
     montoOriginal: 0,
     comprobante: '',
     recurrencia: 'Ninguna' as 'Ninguna' | 'Semanal' | 'Quincenal' | 'Mensual',
+    categoriaId: '',
   });
 
   const [transferForm, setTransferForm] = useState({
@@ -137,6 +138,7 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
       montoOriginal: 0,
       comprobante: '',
       recurrencia: 'Ninguna',
+      categoriaId: '',
     });
     setFlowModalOpen(true);
   };
@@ -156,6 +158,7 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
       montoOriginal: entry.montoOriginal,
       comprobante: entry.comprobante || '',
       recurrencia: entry.recurrencia || 'Ninguna',
+      categoriaId: entry.categoriaId || '',
     });
     setFlowModalOpen(true);
   };
@@ -168,6 +171,7 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
           updateManualCashFlow(prev, {
             id: editingFlowId,
             ...flowForm,
+            categoriaId: flowForm.categoriaId || undefined,
           }),
         'Movimiento actualizado y saldos recalculados.'
       );
@@ -183,12 +187,19 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
         registerManualCashFlow(prev, {
           fecha: new Date().toISOString(),
           ...flowForm,
+          categoriaId: flowForm.categoriaId || undefined,
         }),
       'Movimiento de caja registrado.'
     );
     if (ok) {
       setFlowModalOpen(false);
-      setFlowForm((f) => ({ ...f, descripcion: '', montoOriginal: 0, comprobante: '' }));
+      setFlowForm((f) => ({
+        ...f,
+        descripcion: '',
+        montoOriginal: 0,
+        comprobante: '',
+        categoriaId: '',
+      }));
     }
   };
 
@@ -678,6 +689,25 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
                 ))}
               </select>
             </div>
+          </div>
+          <div>
+            <label className="block font-medium text-slate-700 mb-1">
+              Línea de Negocio (opcional · para separar en Estado de Resultados)
+            </label>
+            <select
+              value={flowForm.categoriaId}
+              onChange={(e) => setFlowForm((f) => ({ ...f, categoriaId: e.target.value }))}
+              className="w-full rounded-lg border border-slate-200 px-3 py-2"
+            >
+              <option value="">General / Todas las líneas</option>
+              {state.categories
+                .filter((c) => c.estado === 'Activa')
+                .map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.nombre}
+                  </option>
+                ))}
+            </select>
           </div>
           <div>
             <label className="block font-medium text-slate-700 mb-1">Descripción *</label>

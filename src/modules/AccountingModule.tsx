@@ -124,21 +124,39 @@ export const AccountingModule: React.FC<Props> = ({ state, applyAction }) => {
 
   const lineAccountIds = useMemo(() => {
     if (!selectedBusinessLine) return undefined;
-    return new Set<string>([
+    const ids = new Set<string>([
       selectedBusinessLine.cuentaIngresoId || 'ACC-4101',
       selectedBusinessLine.cuentaCostoId || 'ACC-5101',
       selectedBusinessLine.cuentaInventarioId || 'ACC-1103',
     ]);
+    if (selectedBusinessLine.cuentaGastoId) {
+      ids.add(selectedBusinessLine.cuentaGastoId);
+    }
+    return ids;
   }, [selectedBusinessLine]);
 
   const incomeStatement = useMemo(
-    () => computeIncomeStatement(accounts, entries, monthFilter || undefined, lineAccountIds),
-    [accounts, entries, monthFilter, lineAccountIds]
+    () =>
+      computeIncomeStatement(
+        accounts,
+        entries,
+        monthFilter || undefined,
+        lineAccountIds,
+        selectedBusinessLine?.id
+      ),
+    [accounts, entries, monthFilter, lineAccountIds, selectedBusinessLine]
   );
 
   const balanceSheet = useMemo(
-    () => computeBalanceSheet(accounts, entries, monthFilter || undefined, lineAccountIds),
-    [accounts, entries, monthFilter, lineAccountIds]
+    () =>
+      computeBalanceSheet(
+        accounts,
+        entries,
+        monthFilter || undefined,
+        lineAccountIds,
+        selectedBusinessLine?.id
+      ),
+    [accounts, entries, monthFilter, lineAccountIds, selectedBusinessLine]
   );
 
   // Libro Mayor for selectedAccountId
