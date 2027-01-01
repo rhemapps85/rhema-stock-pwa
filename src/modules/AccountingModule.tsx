@@ -17,6 +17,7 @@ import {
   computeTrialBalance,
   ensureAccountingAccounts,
   ensureBusinessLines,
+  enrichEntriesWithBusinessLines,
 } from '../store/accounting';
 import {
   deleteManualJournalEntry,
@@ -136,37 +137,33 @@ export const AccountingModule: React.FC<Props> = ({ state, applyAction }) => {
     return ids;
   }, [selectedBusinessLine, state.categories]);
 
-  const lineAccountIds = useMemo(() => {
-    if (!selectedBusinessLine) return undefined;
-    return new Set<string>([
-      'ACC-4101',
-      'ACC-5101',
-      selectedBusinessLine.cuentaInventarioId || 'ACC-1103',
-    ]);
-  }, [selectedBusinessLine]);
+  const enrichedEntries = useMemo(
+    () => enrichEntriesWithBusinessLines(state, entries),
+    [state, entries]
+  );
 
   const incomeStatement = useMemo(
     () =>
       computeIncomeStatement(
         accounts,
-        entries,
+        enrichedEntries,
         monthFilter || undefined,
-        lineAccountIds,
+        undefined,
         matchingCategoryIds
       ),
-    [accounts, entries, monthFilter, lineAccountIds, matchingCategoryIds]
+    [accounts, enrichedEntries, monthFilter, matchingCategoryIds]
   );
 
   const balanceSheet = useMemo(
     () =>
       computeBalanceSheet(
         accounts,
-        entries,
+        enrichedEntries,
         monthFilter || undefined,
-        lineAccountIds,
+        undefined,
         matchingCategoryIds
       ),
-    [accounts, entries, monthFilter, lineAccountIds, matchingCategoryIds]
+    [accounts, enrichedEntries, monthFilter, matchingCategoryIds]
   );
 
   // Libro Mayor for selectedAccountId

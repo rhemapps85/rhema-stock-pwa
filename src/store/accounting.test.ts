@@ -4,6 +4,7 @@ import {
   computeBalanceSheet,
   computeIncomeStatement,
   computeTrialBalance,
+  enrichEntriesWithBusinessLines,
   ensureAccountingAccounts,
   rebuildAllJournalEntries,
 } from './accounting';
@@ -582,5 +583,40 @@ describe('Accounting Engine (Partida Doble)', () => {
     expect(pnl.costoVentas).toBe(100);
     expect(pnl.totalGastos).toBe(40);
     expect(pnl.utilidadNeta).toBe(100);
+  });
+
+  it('shows zero in other business lines when all operations belong only to Paletas (even before rebuild)', () => {
+    const demo = createPaletasDemoState();
+    const rebuilt = rebuildAccountingHistory(demo);
+    expect(rebuilt.ok).toBe(true);
+
+    // Add a new BusinessLine "Ropa" with no sales, purchases, or expenses
+    const ropaRes = upsertBusinessLine(rebuilt.state, {
+      nombre: 'Ropa',
+      color: '#EC4899',
+      cuentaInventarioId: 'ACC-1103',
+      activo: true,
+    });
+    expect(ropaRes.ok).toBe(true);
+    const ropaLine = ropaRes.state.businessLines!.find((b) => b.nombre === 'Ropa')!;
+
+    // Simulate legacy journal entries stripped of categoriaId (before user clicks Reconstruir)
+    const legacyEntries = (ropaRes.state.journalEntries || []).map((e) => ({
+      ...e,
+      lineas: e.lineas.map((l) => ({ ...l, categoriaId: undefined })),
+    }));
+    const enriched = enrichEntriesWithBusinessLines(ropaRes.state, legacyEntries);
+
+    const ropaPnl = computeIncomeStatement(
+      ropaRes.state.accountingAccounts || [],
+      enriched,
+      undefined,
+      undefined,
+      new Set([ropaLine.id])
+    );
+    expect(ropaPnl.totalIngresos).toBe(0);
+    expect(ropaPnl.costoVentas).toBe(0);
+    expect(ropaPnl.totalGastos).toBe(0);
+    expect(ropaPnl.utilidadNeta).toBe(0);
   });
 });

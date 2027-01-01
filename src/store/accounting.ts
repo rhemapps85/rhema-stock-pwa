@@ -170,7 +170,8 @@ function makeLine(
   codigo: string,
   debeNIO: number,
   haberNIO: number,
-  nota?: string
+  nota?: string,
+  categoriaId?: string
 ): JournalLine {
   const acc = resolveAccount(accounts, codigo);
   return {
@@ -181,6 +182,7 @@ function makeLine(
     debeNIO: round2(debeNIO),
     haberNIO: round2(haberNIO),
     ...(nota ? { nota } : {}),
+    ...(categoriaId ? { categoriaId } : {}),
   };
 }
 
@@ -596,24 +598,31 @@ export function buildInventoryAdjustmentJournalEntry(
   movement: InventoryMovement,
   tasaCambio: number,
   numero: string,
-  categories: Category[] = []
+  categories: Category[] = [],
+  businessLines: BusinessLine[] = []
 ): JournalEntry | null {
   if (movement.referenciaTipo !== 'Ajuste') return null;
   const monto = round2(Math.abs(movement.cantidad) * movement.costoUnitarioNIO);
   if (monto <= 0) return null;
 
   const cat = categories.find((c) => c.id === movement.categoriaId);
-  const invAcc = resolveAccountByIdOrCode(accounts, cat?.cuentaInventarioId, '1103');
+  const lineId = resolveCategoryBusinessLineId(cat) || movement.categoriaId;
+  const bLine = lineId ? businessLines.find((b) => b.id === lineId) : undefined;
+  const invAcc = resolveAccountByIdOrCode(
+    accounts,
+    bLine?.cuentaInventarioId || cat?.cuentaInventarioId,
+    '1103'
+  );
 
   const lineas: JournalLine[] =
     movement.cantidad > 0
       ? [
-          makeLineForAccount(invAcc, monto, 0, movement.productoNombre),
-          makeLine(accounts, '6102', 0, monto, movement.notas || 'Ajuste positivo'),
+          makeLineForAccount(invAcc, monto, 0, movement.productoNombre, lineId),
+          makeLine(accounts, '6102', 0, monto, movement.notas || 'Ajuste positivo', lineId),
         ]
       : [
-          makeLine(accounts, '6102', monto, 0, movement.notas || 'Ajuste negativo'),
-          makeLineForAccount(invAcc, 0, monto, movement.productoNombre),
+          makeLine(accounts, '6102', monto, 0, movement.notas || 'Ajuste negativo', lineId),
+          makeLineForAccount(invAcc, 0, monto, movement.productoNombre, lineId),
         ];
 
   return finalizeEntry({
@@ -789,7 +798,14 @@ export function rebuildAllJournalEntries(state: AppState): JournalEntry[] {
   }
   for (const mv of state.movements) {
     if (mv.referenciaTipo === 'Ajuste') {
-      const e = buildInventoryAdjustmentJournalEntry(accounts, mv, state.config.tasaCambio, nextNum(), cats);
+      const e = buildInventoryAdjustmentJournalEntry(
+        accounts,
+        mv,
+        state.config.tasaCambio,
+        nextNum(),
+        cats,
+        businessLines
+      );
       if (e) rawEntries.push(e);
     }
   }
@@ -801,6 +817,65 @@ export function rebuildAllJournalEntries(state: AppState): JournalEntry[] {
     numero: entry.origenTipo === 'Manual' ? entry.numero : `AST-${String(idx + 1).padStart(4, '0')}`,
   }));
   return numbered.reverse();
+}
+
+export function enrichEntriesWithBusinessLines(
+  state: AppState,
+  entries: JournalEntry[]
+): JournalEntry[] {
+  const accounts = ensureAccountingAccounts(state);
+  const cats = state.categories || [];
+  const businessLines = ensureBusinessLines(state);
+  const rubroMap = state.config.rubroAccountMap || {};
+  const fundAccounts = state.accounts || [];
+
+  const saleMap = new Map(state.sales.map((s) => [s.id, s]));
+  const purchaseMap = new Map(state.purchases.map((p) => [p.id, p]));
+  const cashFlowMap = new Map(state.cashFlow.map((c) => [c.id, c]));
+  const moveMap = new Map(state.movements.map((m) => [m.id, m]));
+
+  return entries.map((entry) => {
+    const needsTag =
+      entry.origenId &&
+      ['Venta', 'Compra', 'CashFlow', 'Ajuste_Inventario'].includes(entry.origenTipo) &&
+      entry.lineas.some(
+        (l) =>
+          !l.categoriaId &&
+          (['4101', '5101', '6101', '6102'].includes(l.cuentaCodigo) ||
+            l.cuentaCodigo.startsWith('110')) &&
+          l.cuentaCodigo !== '1101' &&
+          l.cuentaCodigo !== '1102'
+      );
+
+    if (!needsTag || !entry.origenId) return entry;
+
+    let rebuilt: JournalEntry | null = null;
+    if (entry.origenTipo === 'Venta') {
+      const s = saleMap.get(entry.origenId);
+      if (s) rebuilt = buildSaleJournalEntry(accounts, s, entry.numero, cats, fundAccounts, businessLines);
+    } else if (entry.origenTipo === 'Compra') {
+      const p = purchaseMap.get(entry.origenId);
+      if (p) rebuilt = buildPurchaseJournalEntry(accounts, p, entry.numero, cats, fundAccounts, businessLines);
+    } else if (entry.origenTipo === 'CashFlow') {
+      const cf = cashFlowMap.get(entry.origenId);
+      if (cf) rebuilt = buildManualCashFlowJournalEntry(accounts, cf, entry.numero, rubroMap, fundAccounts);
+    } else if (entry.origenTipo === 'Ajuste_Inventario') {
+      const mv = moveMap.get(entry.origenId);
+      if (mv) {
+        rebuilt = buildInventoryAdjustmentJournalEntry(
+          accounts,
+          mv,
+          state.config.tasaCambio,
+          entry.numero,
+          cats,
+          businessLines
+        );
+      }
+    }
+
+    if (!rebuilt) return entry;
+    return { ...rebuilt, id: entry.id, numero: entry.numero };
+  });
 }
 
 export interface TrialBalanceRow {
