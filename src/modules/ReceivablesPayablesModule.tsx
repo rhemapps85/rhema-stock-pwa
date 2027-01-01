@@ -29,6 +29,7 @@ interface Props {
 export const ReceivablesPayablesModule: React.FC<Props> = ({ mode, state, applyAction }) => {
   const isCxC = mode === 'cxc';
   const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'UNPAID' | 'OVERDUE' | 'Parcial' | 'Pagada'>('ALL');
   const [selectedCxC, setSelectedCxC] = useState<Receivable | null>(null);
   const [selectedCxP, setSelectedCxP] = useState<Payable | null>(null);
   const [viewingItem, setViewingItem] = useState<Receivable | Payable | null>(null);
@@ -296,19 +297,54 @@ export const ReceivablesPayablesModule: React.FC<Props> = ({ mode, state, applyA
 
   const filteredGroups = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return groupedParties;
-    return groupedParties.filter((g) => {
-      if (g.party.toLowerCase().includes(q)) return true;
-      return g.items.some((item) => {
-        const ref = isCxC ? (item as Receivable).ventaNumero : (item as Payable).compraNumero;
-        return (
-          item.id.toLowerCase().includes(q) ||
-          (ref || '').toLowerCase().includes(q) ||
-          (item.concepto || '').toLowerCase().includes(q)
+    if (!q && statusFilter === 'ALL') return groupedParties;
+
+    return groupedParties
+      .map((g) => {
+        const partyMatches = q ? g.party.toLowerCase().includes(q) : false;
+        const matchingItems = g.items.filter((item) => {
+          const overdue = isCxC
+            ? isReceivableOverdue(item as Receivable)
+            : isPayableOverdue(item as Payable);
+          const pend = round2(item.saldoPendienteNIO);
+          if (statusFilter === 'UNPAID' && (item.estado === 'Pagada' || pend <= 0)) return false;
+          if (statusFilter === 'OVERDUE' && !overdue) return false;
+          if (statusFilter === 'Parcial' && item.estado !== 'Parcial') return false;
+          if (statusFilter === 'Pagada' && item.estado !== 'Pagada') return false;
+
+          if (!q || partyMatches) return true;
+          const ref = isCxC ? (item as Receivable).ventaNumero : (item as Payable).compraNumero;
+          const statusLabel = overdue ? 'vencida' : item.estado.toLowerCase();
+          return (
+            item.id.toLowerCase().includes(q) ||
+            (ref || '').toLowerCase().includes(q) ||
+            (item.concepto || '').toLowerCase().includes(q) ||
+            statusLabel.includes(q)
+          );
+        });
+
+        if (matchingItems.length === 0) return null;
+
+        const subtotalOriginalNIO = round2(
+          matchingItems.reduce((acc, i) => acc + round2(i.montoOriginalNIO), 0)
         );
-      });
-    });
-  }, [groupedParties, searchQuery, isCxC]);
+        const subtotalPendienteNIO = round2(
+          matchingItems.reduce((acc, i) => acc + round2(i.saldoPendienteNIO), 0)
+        );
+        const groupPendingCount = matchingItems.filter(
+          (i) => i.estado !== 'Pagada' && round2(i.saldoPendienteNIO) > 0
+        ).length;
+        return {
+          ...g,
+          items: matchingItems,
+          subtotalOriginalNIO,
+          subtotalPendienteNIO,
+          pendingCount: groupPendingCount,
+          paidCount: matchingItems.length - groupPendingCount,
+        };
+      })
+      .filter((g): g is NonNullable<typeof g> => g !== null);
+  }, [groupedParties, searchQuery, statusFilter, isCxC]);
 
   return (
     <div className="space-y-6">
@@ -378,33 +414,50 @@ export const ReceivablesPayablesModule: React.FC<Props> = ({ mode, state, applyA
         </div>
       </div>
 
-      {/* Search Bar */}
+      {/* Search & Status Filter Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="relative w-full sm:max-w-sm">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder={
-              isCxC
-                ? 'Buscar por cliente, factura o documento...'
-                : 'Buscar por proveedor, compra o documento...'
+        <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto flex-1">
+          <div className="relative w-full sm:max-w-sm">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder={
+                isCxC
+                  ? 'Buscar por cliente, factura, documento o estado...'
+                  : 'Buscar por proveedor, compra, documento o estado...'
+              }
+              className="w-full rounded-xl border border-slate-200 bg-white pl-9 pr-8 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#1E3A8A] focus:outline-none"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                title="Limpiar búsqueda"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+          <select
+            value={statusFilter}
+            onChange={(e) =>
+              setStatusFilter(
+                e.target.value as 'ALL' | 'UNPAID' | 'OVERDUE' | 'Parcial' | 'Pagada'
+              )
             }
-            className="w-full rounded-xl border border-slate-200 bg-white pl-9 pr-8 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#1E3A8A] focus:outline-none"
-          />
-          {searchQuery && (
-            <button
-              type="button"
-              onClick={() => setSearchQuery('')}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-              title="Limpiar búsqueda"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          )}
+            className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 focus:border-[#1E3A8A] focus:outline-none"
+          >
+            <option value="ALL">Todos los estados</option>
+            <option value="UNPAID">Pendientes (con saldo)</option>
+            <option value="OVERDUE">Vencidas</option>
+            <option value="Parcial">Parciales</option>
+            <option value="Pagada">Pagadas</option>
+          </select>
         </div>
-        {searchQuery.trim() && (
+        {(searchQuery.trim() || statusFilter !== 'ALL') && (
           <span className="text-xs text-slate-500">
             Mostrando <span className="font-semibold text-slate-800">{filteredGroups.length}</span> de{' '}
             {groupedParties.length} {isCxC ? 'clientes' : 'proveedores'}
