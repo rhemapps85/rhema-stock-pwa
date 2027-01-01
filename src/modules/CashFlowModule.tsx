@@ -259,50 +259,141 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
         </button>
       </div>
 
-      {/* Accounts Summary */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {state.accounts.map((acc) => (
-          <div
-            key={acc.id}
-            className={`rounded-xl border p-4 transition-colors ${
-              acc.activo ? 'border-slate-200 bg-white' : 'border-slate-200 bg-slate-50 opacity-65'
-            }`}
-          >
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-slate-500 uppercase">
-                {acc.tipo} {!acc.activo && '· Inactiva'}
-              </span>
-              <div className="flex items-center gap-1.5">
-                <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700">
-                  {acc.moneda}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => openEditAccount(acc)}
-                  className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-                  title="Editar cuenta"
-                >
-                  <Edit2 className="h-3.5 w-3.5" />
-                </button>
-                {acc.saldoActual === 0 && (
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteAccount(acc)}
-                    className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                    title="Eliminar cuenta sin movimientos"
+      {/* Accounts Grouped by Type with Subtotals */}
+      <div className="space-y-5">
+        {(() => {
+          const safeRate = rate > 0 ? rate : 36.62;
+          const configuredTypes =
+            state.config.tiposCuenta && state.config.tiposCuenta.length > 0
+              ? state.config.tiposCuenta
+              : DEFAULT_ACCOUNT_TYPES;
+          const allTypes = Array.from(
+            new Set([...configuredTypes, ...state.accounts.map((a) => a.tipo)])
+          );
+          const groups = allTypes
+            .map((tipo) => {
+              const accs = state.accounts
+                .filter((a) => a.tipo === tipo)
+                .slice()
+                .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es', { sensitivity: 'base' }));
+              const activeAccs = accs.filter((a) => a.activo);
+              const subtotalNIOOnly = round2(
+                activeAccs
+                  .filter((a) => a.moneda === 'NIO')
+                  .reduce((sum, a) => sum + a.saldoActual, 0)
+              );
+              const subtotalUSDOnly = round2(
+                activeAccs
+                  .filter((a) => a.moneda === 'USD')
+                  .reduce((sum, a) => sum + a.saldoActual, 0)
+              );
+              const subtotalConsolidatedNIO = round2(
+                subtotalNIOOnly + subtotalUSDOnly * safeRate
+              );
+              return {
+                tipo,
+                accounts: accs,
+                subtotalNIOOnly,
+                subtotalUSDOnly,
+                subtotalConsolidatedNIO,
+                isCard: isCreditCardAccountType(tipo),
+              };
+            })
+            .filter((g) => g.accounts.length > 0);
+
+          return groups.map((group) => (
+            <div key={group.tipo} className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2">
+                <div className="flex items-center gap-2">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                    {group.tipo}
+                  </h3>
+                  <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                    {group.accounts.length} cuenta{group.accounts.length === 1 ? '' : 's'}
+                  </span>
+                  {group.isCard && (
+                    <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800 border border-amber-200">
+                      Pasivo 2102
+                    </span>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-3 text-xs">
+                  {group.subtotalNIOOnly !== 0 && (
+                    <span className="text-slate-600">
+                      C$:{' '}
+                      <span className="font-semibold text-slate-800">
+                        C$ {group.subtotalNIOOnly.toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                      </span>
+                    </span>
+                  )}
+                  {group.subtotalUSDOnly !== 0 && (
+                    <span className="text-slate-600">
+                      US$:{' '}
+                      <span className="font-semibold text-slate-800">
+                        $ {group.subtotalUSDOnly.toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                      </span>
+                    </span>
+                  )}
+                  <span className="rounded-lg bg-slate-100 px-2.5 py-1 font-semibold text-slate-800">
+                    Subtotal:{' '}
+                    <span className={group.isCard ? 'text-rose-700' : 'text-[#1E3A8A]'}>
+                      {formatMoney(group.subtotalConsolidatedNIO, cur, safeRate)}
+                    </span>
+                  </span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {group.accounts.map((acc) => (
+                  <div
+                    key={acc.id}
+                    className={`rounded-xl border p-4 transition-colors ${
+                      acc.activo ? 'border-slate-200 bg-white' : 'border-slate-200 bg-slate-50 opacity-65'
+                    }`}
                   >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                )}
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold text-slate-500 uppercase">
+                        {acc.tipo} {!acc.activo && '· Inactiva'}
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700">
+                          {acc.moneda}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => openEditAccount(acc)}
+                          className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                          title="Editar cuenta"
+                        >
+                          <Edit2 className="h-3.5 w-3.5" />
+                        </button>
+                        {acc.saldoActual === 0 && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteAccount(acc)}
+                            className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                            title="Eliminar cuenta sin movimientos"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <p className="mt-1 text-sm font-semibold text-slate-900">{acc.nombre}</p>
+                    <p
+                      className={`mt-2 text-lg font-bold ${
+                        group.isCard && acc.saldoActual < 0 ? 'text-rose-700' : 'text-[#1E3A8A]'
+                      }`}
+                    >
+                      {acc.moneda === 'NIO' ? 'C$' : '$'}{' '}
+                      {acc.saldoActual.toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                    </p>
+                  </div>
+                ))}
               </div>
             </div>
-            <p className="mt-1 text-sm font-semibold text-slate-900">{acc.nombre}</p>
-            <p className="mt-2 text-lg font-bold text-[#1E3A8A]">
-              {acc.moneda === 'NIO' ? 'C$' : '$'}{' '}
-              {acc.saldoActual.toLocaleString('en-US', { minimumFractionDigits: 2 })}
-            </p>
-          </div>
-        ))}
+          ));
+        })()}
       </div>
 
       {/* Actions Header */}
