@@ -5,6 +5,7 @@ import {
   type AppState,
   type AuditLogEntry,
   type CashFlowEntry,
+  type CashFlowLineSplit,
   type Category,
   type Contact,
   type CurrencyCode,
@@ -1283,6 +1284,7 @@ export function registerManualCashFlow(
     comprobante?: string;
     recurrencia?: 'Ninguna' | 'Semanal' | 'Quincenal' | 'Mensual';
     categoriaId?: string;
+    distribucionLineas?: CashFlowLineSplit[];
     adminOverride?: boolean;
   }
 ): ActionResult {
@@ -1295,6 +1297,21 @@ export function registerManualCashFlow(
 
   const acc = state.accounts.find((a) => a.id === input.cuentaId);
   if (!acc) return { ok: false, error: 'Cuenta/fondo no encontrado.', state };
+
+  let cleanSplits: CashFlowLineSplit[] | undefined;
+  if (input.distribucionLineas && input.distribucionLineas.length > 0) {
+    cleanSplits = input.distribucionLineas
+      .map((s) => ({ categoriaId: s.categoriaId, montoOriginal: round2(Number(s.montoOriginal) || 0) }))
+      .filter((s) => s.categoriaId && s.montoOriginal > 0);
+    const sumSplits = round2(cleanSplits.reduce((sum, s) => sum + s.montoOriginal, 0));
+    if (cleanSplits.length === 0 || Math.abs(round2(sumSplits - input.montoOriginal)) > 0.01) {
+      return {
+        ok: false,
+        error: `La suma del prorrateo (${sumSplits}) debe coincidir con el monto total (${round2(input.montoOriginal)}).`,
+        state,
+      };
+    }
+  }
 
   const dual = convertCurrency(input.montoOriginal, input.moneda, state.config.tasaCambio);
   const deltaInAccCurrency = acc.moneda === 'NIO' ? dual.montoNIO : dual.montoUSD;
@@ -1329,7 +1346,7 @@ export function registerManualCashFlow(
     comprobante: input.comprobante,
     recurrencia: input.recurrencia || 'Ninguna',
     referenciaTipo: 'Manual',
-    ...(input.categoriaId ? { categoriaId: input.categoriaId } : {}),
+    ...(cleanSplits ? { distribucionLineas: cleanSplits } : input.categoriaId ? { categoriaId: input.categoriaId } : {}),
     usuario: state.config.usuarioActual,
   };
 
@@ -1968,6 +1985,7 @@ export function updateManualCashFlow(
     comprobante?: string;
     recurrencia?: 'Ninguna' | 'Semanal' | 'Quincenal' | 'Mensual';
     categoriaId?: string;
+    distribucionLineas?: CashFlowLineSplit[];
     adminOverride?: boolean;
   }
 ): ActionResult {
@@ -1996,6 +2014,21 @@ export function updateManualCashFlow(
   const newAcc = state.accounts.find((a) => a.id === input.cuentaId);
   if (!newAcc) {
     return { ok: false, error: 'Cuenta/fondo no encontrado.', state };
+  }
+
+  let cleanSplits: CashFlowLineSplit[] | undefined;
+  if (input.distribucionLineas && input.distribucionLineas.length > 0) {
+    cleanSplits = input.distribucionLineas
+      .map((s) => ({ categoriaId: s.categoriaId, montoOriginal: round2(Number(s.montoOriginal) || 0) }))
+      .filter((s) => s.categoriaId && s.montoOriginal > 0);
+    const sumSplits = round2(cleanSplits.reduce((sum, s) => sum + s.montoOriginal, 0));
+    if (cleanSplits.length === 0 || Math.abs(round2(sumSplits - input.montoOriginal)) > 0.01) {
+      return {
+        ok: false,
+        error: `La suma del prorrateo (${sumSplits}) debe coincidir con el monto total (${round2(input.montoOriginal)}).`,
+        state,
+      };
+    }
   }
 
   const oldAccId =
@@ -2039,7 +2072,8 @@ export function updateManualCashFlow(
     montoUSD: dual.montoUSD,
     comprobante: input.comprobante,
     recurrencia: input.recurrencia || 'Ninguna',
-    categoriaId: input.categoriaId || undefined,
+    categoriaId: cleanSplits ? undefined : input.categoriaId || undefined,
+    distribucionLineas: cleanSplits,
   };
 
   const accountingAccounts = ensureAccountingAccounts(state);

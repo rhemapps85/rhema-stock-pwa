@@ -273,6 +273,11 @@ export interface PayablePayment {
   usuario: string;
 }
 
+export interface CashFlowLineSplit {
+  categoriaId: string;
+  montoOriginal: number;
+}
+
 export interface CashFlowEntry {
   id: string;
   fecha: string;
@@ -293,6 +298,7 @@ export interface CashFlowEntry {
   referenciaTipo?: 'Venta' | 'Compra' | 'Pago_CxC' | 'Pago_CxP' | 'Manual' | 'Transferencia';
   referenciaId?: string;
   categoriaId?: string;
+  distribucionLineas?: CashFlowLineSplit[];
   usuario: string;
 }
 

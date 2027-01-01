@@ -441,11 +441,43 @@ export function buildManualCashFlowJournalEntry(
     const creditAcc = resolveAccountByIdOrCode(accounts, mappedAccId, fallbackCode);
     const destCode = resolveFundAccountCode(fundAccounts, entry.cuentaDestinoId);
     lineas.push(makeLine(accounts, destCode, monto, 0, entry.rubro));
-    lineas.push(makeLineForAccount(creditAcc, 0, monto, entry.rubro, entry.categoriaId));
+    const splits = (entry.distribucionLineas || []).filter((s) => s.categoriaId && s.montoOriginal > 0);
+    const splitSum = splits.reduce((acc, s) => acc + s.montoOriginal, 0);
+    if (splits.length > 0 && splitSum > 0) {
+      let allocated = 0;
+      splits.forEach((s, idx) => {
+        const isLast = idx === splits.length - 1;
+        const share = isLast
+          ? round2(monto - allocated)
+          : round2((s.montoOriginal / splitSum) * monto);
+        allocated = round2(allocated + share);
+        if (share > 0) {
+          lineas.push(makeLineForAccount(creditAcc, 0, share, entry.rubro, s.categoriaId));
+        }
+      });
+    } else {
+      lineas.push(makeLineForAccount(creditAcc, 0, monto, entry.rubro, entry.categoriaId));
+    }
   } else {
     const debitAcc = resolveAccountByIdOrCode(accounts, mappedAccId, '6101');
     const origCode = resolveFundAccountCode(fundAccounts, entry.cuentaOrigenId);
-    lineas.push(makeLineForAccount(debitAcc, monto, 0, entry.rubro, entry.categoriaId));
+    const splits = (entry.distribucionLineas || []).filter((s) => s.categoriaId && s.montoOriginal > 0);
+    const splitSum = splits.reduce((acc, s) => acc + s.montoOriginal, 0);
+    if (splits.length > 0 && splitSum > 0) {
+      let allocated = 0;
+      splits.forEach((s, idx) => {
+        const isLast = idx === splits.length - 1;
+        const share = isLast
+          ? round2(monto - allocated)
+          : round2((s.montoOriginal / splitSum) * monto);
+        allocated = round2(allocated + share);
+        if (share > 0) {
+          lineas.push(makeLineForAccount(debitAcc, share, 0, entry.rubro, s.categoriaId));
+        }
+      });
+    } else {
+      lineas.push(makeLineForAccount(debitAcc, monto, 0, entry.rubro, entry.categoriaId));
+    }
     lineas.push(makeLine(accounts, origCode, 0, monto, entry.rubro));
   }
 

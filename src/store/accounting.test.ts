@@ -425,4 +425,68 @@ describe('Accounting Engine (Partida Doble)', () => {
     );
     expect(pnlB.totalGastos).toBe(500);
   });
+
+  it('prorates a single expense across multiple business lines (distribucionLineas)', () => {
+    const demo = createPaletasDemoState();
+    const rebuilt = rebuildAccountingHistory(demo);
+    expect(rebuilt.ok).toBe(true);
+
+    const catA = rebuilt.state.categories[0];
+    const catB = rebuilt.state.categories[1];
+    const cashAcc = rebuilt.state.accounts.find((a) => a.activo && a.moneda === 'NIO')!;
+    const initialCash = cashAcc.saldoActual;
+
+    // 1. Reject mismatched split sum
+    const badSplit = registerManualCashFlow(rebuilt.state, {
+      fecha: new Date().toISOString(),
+      tipo: 'EGRESO',
+      rubro: 'Energía/Congeladores',
+      descripcion: 'Luz prorrateada mal',
+      cuentaId: cashAcc.id,
+      moneda: 'NIO',
+      montoOriginal: 1000,
+      distribucionLineas: [
+        { categoriaId: catA.id, montoOriginal: 500 },
+        { categoriaId: catB.id, montoOriginal: 300 },
+      ],
+    });
+    expect(badSplit.ok).toBe(false);
+
+    // 2. Accept exact split sum (600 + 400 = 1000)
+    const okSplit = registerManualCashFlow(rebuilt.state, {
+      fecha: new Date().toISOString(),
+      tipo: 'EGRESO',
+      rubro: 'Energía/Congeladores',
+      descripcion: 'Luz prorrateada',
+      cuentaId: cashAcc.id,
+      moneda: 'NIO',
+      montoOriginal: 1000,
+      distribucionLineas: [
+        { categoriaId: catA.id, montoOriginal: 600 },
+        { categoriaId: catB.id, montoOriginal: 400 },
+      ],
+    });
+    expect(okSplit.ok).toBe(true);
+
+    const cashAfter = okSplit.state.accounts.find((a) => a.id === cashAcc.id)!;
+    expect(cashAfter.saldoActual).toBe(Number((initialCash - 1000).toFixed(2)));
+
+    const pnlA = computeIncomeStatement(
+      okSplit.state.accountingAccounts || [],
+      okSplit.state.journalEntries || [],
+      undefined,
+      new Set([catA.cuentaIngresoId || 'ACC-4101']),
+      catA.id
+    );
+    expect(pnlA.totalGastos).toBe(600);
+
+    const pnlB = computeIncomeStatement(
+      okSplit.state.accountingAccounts || [],
+      okSplit.state.journalEntries || [],
+      undefined,
+      new Set([catB.cuentaIngresoId || 'ACC-4101']),
+      catB.id
+    );
+    expect(pnlB.totalGastos).toBe(400);
+  });
 });

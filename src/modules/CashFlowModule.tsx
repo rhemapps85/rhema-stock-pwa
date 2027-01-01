@@ -22,11 +22,12 @@ import {
   type AccountFund,
   type AppState,
   type CashFlowEntry,
+  type CashFlowLineSplit,
   type CurrencyCode,
   type Purchase,
   type Sale,
 } from '../types/domain';
-import { formatDateTimeNI, formatMoney } from '../utils/formatters';
+import { formatDateTimeNI, formatMoney, round2 } from '../utils/formatters';
 
 interface Props {
   state: AppState;
@@ -65,6 +66,7 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
     recurrencia: 'Ninguna' as 'Ninguna' | 'Semanal' | 'Quincenal' | 'Mensual',
     categoriaId: '',
   });
+  const [flowSplits, setFlowSplits] = useState<CashFlowLineSplit[]>([]);
 
   const [transferForm, setTransferForm] = useState({
     cuentaOrigenId: state.accounts[0]?.id || '',
@@ -140,11 +142,13 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
       recurrencia: 'Ninguna',
       categoriaId: '',
     });
+    setFlowSplits([]);
     setFlowModalOpen(true);
   };
 
   const openEditFlow = (entry: CashFlowEntry) => {
     if (entry.tipo === 'TRANSFERENCIA') return;
+    const hasSplits = Boolean(entry.distribucionLineas && entry.distribucionLineas.length > 0);
     setEditingFlowId(entry.id);
     setFlowForm({
       tipo: entry.tipo,
@@ -158,26 +162,30 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
       montoOriginal: entry.montoOriginal,
       comprobante: entry.comprobante || '',
       recurrencia: entry.recurrencia || 'Ninguna',
-      categoriaId: entry.categoriaId || '',
+      categoriaId: hasSplits ? '__SPLIT__' : entry.categoriaId || '',
     });
+    setFlowSplits(hasSplits ? entry.distribucionLineas!.map((s) => ({ ...s })) : []);
     setFlowModalOpen(true);
   };
 
   const handleSaveFlow = (e: React.FormEvent) => {
     e.preventDefault();
+    const isSplit = flowForm.categoriaId === '__SPLIT__';
     if (editingFlowId) {
       const ok = applyAction(
         (prev) =>
           updateManualCashFlow(prev, {
             id: editingFlowId,
             ...flowForm,
-            categoriaId: flowForm.categoriaId || undefined,
+            categoriaId: isSplit ? undefined : flowForm.categoriaId || undefined,
+            distribucionLineas: isSplit ? flowSplits : undefined,
           }),
         'Movimiento actualizado y saldos recalculados.'
       );
       if (ok) {
         setFlowModalOpen(false);
         setEditingFlowId(null);
+        setFlowSplits([]);
       }
       return;
     }
@@ -187,7 +195,8 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
         registerManualCashFlow(prev, {
           fecha: new Date().toISOString(),
           ...flowForm,
-          categoriaId: flowForm.categoriaId || undefined,
+          categoriaId: isSplit ? undefined : flowForm.categoriaId || undefined,
+          distribucionLineas: isSplit ? flowSplits : undefined,
         }),
       'Movimiento de caja registrado.'
     );
@@ -200,6 +209,7 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
         comprobante: '',
         categoriaId: '',
       }));
+      setFlowSplits([]);
     }
   };
 
@@ -696,10 +706,22 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
             </label>
             <select
               value={flowForm.categoriaId}
-              onChange={(e) => setFlowForm((f) => ({ ...f, categoriaId: e.target.value }))}
+              onChange={(e) => {
+                const val = e.target.value;
+                setFlowForm((f) => ({ ...f, categoriaId: val }));
+                if (val === '__SPLIT__' && flowSplits.length === 0) {
+                  const activeCats = state.categories.filter((c) => c.estado === 'Activa');
+                  if (activeCats.length > 0) {
+                    setFlowSplits(
+                      activeCats.slice(0, 2).map((c) => ({ categoriaId: c.id, montoOriginal: 0 }))
+                    );
+                  }
+                }
+              }}
               className="w-full rounded-lg border border-slate-200 px-3 py-2"
             >
               <option value="">General / Todas las líneas</option>
+              <option value="__SPLIT__">Prorratear entre varias líneas (por monto)</option>
               {state.categories
                 .filter((c) => c.estado === 'Activa')
                 .map((c) => (
@@ -709,6 +731,118 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
                 ))}
             </select>
           </div>
+          {flowForm.categoriaId === '__SPLIT__' && (
+            <div className="rounded-xl border border-blue-200 bg-blue-50/50 p-3 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold text-[#1E3A8A]">
+                  Prorrateo por Línea de Negocio ({flowForm.moneda})
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (flowSplits.length === 0 || flowForm.montoOriginal <= 0) return;
+                      const n = flowSplits.length;
+                      const base = round2(flowForm.montoOriginal / n);
+                      let acc = 0;
+                      setFlowSplits(
+                        flowSplits.map((s, idx) => {
+                          const isLast = idx === n - 1;
+                          const val = isLast ? round2(flowForm.montoOriginal - acc) : base;
+                          acc = round2(acc + val);
+                          return { ...s, montoOriginal: val };
+                        })
+                      );
+                    }}
+                    className="rounded-md border border-blue-200 bg-white px-2 py-1 text-[11px] font-medium text-[#1E3A8A] hover:bg-blue-50"
+                  >
+                    Partes iguales
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const activeCats = state.categories.filter((c) => c.estado === 'Activa');
+                      const used = new Set(flowSplits.map((s) => s.categoriaId));
+                      const nextCat = activeCats.find((c) => !used.has(c.id)) || activeCats[0];
+                      if (!nextCat) return;
+                      setFlowSplits((prev) => [
+                        ...prev,
+                        { categoriaId: nextCat.id, montoOriginal: 0 },
+                      ]);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-md bg-[#1E3A8A] px-2 py-1 text-[11px] font-semibold text-white hover:bg-[#0F172A]"
+                  >
+                    <Plus className="h-3 w-3" /> Línea
+                  </button>
+                </div>
+              </div>
+              <div className="space-y-1.5">
+                {flowSplits.map((sp, idx) => (
+                  <div key={idx} className="flex items-center gap-2">
+                    <select
+                      value={sp.categoriaId}
+                      onChange={(e) => {
+                        const nextCatId = e.target.value;
+                        setFlowSplits((prev) =>
+                          prev.map((item, i) => (i === idx ? { ...item, categoriaId: nextCatId } : item))
+                        );
+                      }}
+                      className="flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"
+                    >
+                      {state.categories
+                        .filter((c) => c.estado === 'Activa')
+                        .map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.nombre}
+                          </option>
+                        ))}
+                    </select>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={sp.montoOriginal}
+                      onChange={(e) => {
+                        const val = Math.max(0, Number(e.target.value) || 0);
+                        setFlowSplits((prev) =>
+                          prev.map((item, i) => (i === idx ? { ...item, montoOriginal: val } : item))
+                        );
+                      }}
+                      placeholder="Monto"
+                      className="w-28 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-right"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setFlowSplits((prev) => prev.filter((_, i) => i !== idx))}
+                      className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                      title="Quitar línea"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+              {(() => {
+                const sumSplits = round2(
+                  flowSplits.reduce((acc, s) => acc + (Number(s.montoOriginal) || 0), 0)
+                );
+                const diff = round2((Number(flowForm.montoOriginal) || 0) - sumSplits);
+                const isBalanced = Math.abs(diff) <= 0.01 && flowSplits.length > 0;
+                return (
+                  <div className="flex flex-wrap items-center justify-between border-t border-blue-200 pt-1.5 text-[11px]">
+                    <span className="text-slate-600">
+                      Asignado: <span className="font-mono font-semibold">{sumSplits.toFixed(2)}</span> /{' '}
+                      <span className="font-mono">{(Number(flowForm.montoOriginal) || 0).toFixed(2)}</span>{' '}
+                      {flowForm.moneda}
+                    </span>
+                    <span className={isBalanced ? 'font-semibold text-emerald-700' : 'font-semibold text-amber-700'}>
+                      {isBalanced ? 'Cuadrado ✓' : `Pendiente: ${diff.toFixed(2)} ${flowForm.moneda}`}
+                    </span>
+                  </div>
+                );
+              })()}
+            </div>
+          )}
           <div>
             <label className="block font-medium text-slate-700 mb-1">Descripción *</label>
             <input
