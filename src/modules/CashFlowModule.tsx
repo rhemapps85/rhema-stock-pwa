@@ -20,6 +20,7 @@ import {
   toggleMonthlyCloseLock,
   updateManualCashFlow,
   upsertAccount,
+  upsertContact,
 } from '../store/engine';
 import type { ActionResult } from '../store/engine';
 import {
@@ -71,8 +72,15 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
     comprobante: '',
     recurrencia: 'Ninguna' as 'Ninguna' | 'Semanal' | 'Quincenal' | 'Mensual',
     categoriaId: '',
+    proveedor: '',
   });
   const [flowSplits, setFlowSplits] = useState<CashFlowLineSplit[]>([]);
+  const [newSupplierOpen, setNewSupplierOpen] = useState(false);
+  const [newSupplierForm, setNewSupplierForm] = useState({
+    nombre: '',
+    telefono: '',
+    direccion: '',
+  });
 
   const [transferForm, setTransferForm] = useState({
     cuentaOrigenId: state.accounts[0]?.id || '',
@@ -100,6 +108,24 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
       .sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' }))
       .map((r) => ({ value: r, label: r }));
   }, [flowForm.tipo, flowForm.rubro, state.config.rubrosGasto, state.config.rubrosIngreso]);
+
+  const supplierOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const c of state.contacts || []) {
+      if (c.activo && (c.tipo === 'Proveedor' || c.tipo === 'Ambos')) {
+        map.set(c.nombre, c.telefono ? `Tel: ${c.telefono}` : 'Proveedor');
+      }
+    }
+    for (const p of state.purchases) {
+      if (p.proveedor && !map.has(p.proveedor)) map.set(p.proveedor, 'Compra');
+    }
+    for (const cf of state.cashFlow) {
+      if (cf.proveedor && !map.has(cf.proveedor)) map.set(cf.proveedor, 'Gasto');
+    }
+    return Array.from(map.entries())
+      .sort((a, b) => a[0].localeCompare(b[0], 'es', { sensitivity: 'base' }))
+      .map(([nombre, sublabel]) => ({ value: nombre, label: nombre, sublabel }));
+  }, [state.contacts, state.purchases, state.cashFlow]);
 
   const openNewAccount = () => {
     setEditingAccount(null);
@@ -157,6 +183,7 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
       comprobante: '',
       recurrencia: 'Ninguna',
       categoriaId: '',
+      proveedor: '',
     });
     setFlowSplits([]);
     setFlowModalOpen(true);
@@ -179,6 +206,7 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
       comprobante: entry.comprobante || '',
       recurrencia: entry.recurrencia || 'Ninguna',
       categoriaId: hasSplits ? '__SPLIT__' : entry.categoriaId || '',
+      proveedor: entry.proveedor || '',
     });
     setFlowSplits(
       hasSplits
@@ -206,6 +234,7 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
             id: editingFlowId,
             ...flowForm,
             rubro: effectiveRubro,
+            proveedor: flowForm.tipo === 'EGRESO' ? flowForm.proveedor.trim() || undefined : undefined,
             categoriaId: isSplit ? undefined : flowForm.categoriaId || undefined,
             distribucionLineas: isSplit ? flowSplits : undefined,
           }),
@@ -225,6 +254,7 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
           fecha: new Date().toISOString(),
           ...flowForm,
           rubro: effectiveRubro,
+          proveedor: flowForm.tipo === 'EGRESO' ? flowForm.proveedor.trim() || undefined : undefined,
           categoriaId: isSplit ? undefined : flowForm.categoriaId || undefined,
           distribucionLineas: isSplit ? flowSplits : undefined,
         }),
@@ -238,6 +268,7 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
         montoOriginal: 0,
         comprobante: '',
         categoriaId: '',
+        proveedor: '',
       }));
       setFlowSplits([]);
     }
@@ -515,7 +546,10 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
                       </span>
                     </td>
                     <td className="py-2.5 px-4 text-slate-600">
-                      {c.descripcion}
+                      <div>{c.descripcion}</div>
+                      {c.proveedor && (
+                        <div className="text-[10px] text-slate-500">Proveedor: {c.proveedor}</div>
+                      )}
                       {c.diferencialCambiarioNIO !== undefined && c.diferencialCambiarioNIO !== 0 && (
                         <span className="ml-1.5 text-[10px] text-amber-700">
                           (Dif. camb: C$ {c.diferencialCambiarioNIO})
@@ -998,6 +1032,40 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
               })()}
             </div>
           )}
+          {flowForm.tipo === 'EGRESO' && (
+            <div>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <label className="font-medium text-slate-700">Proveedor (opcional)</label>
+                <div className="w-56">
+                  <SearchableSelect
+                    value=""
+                    onChange={(val) => {
+                      if (val) setFlowForm((f) => ({ ...f, proveedor: val }));
+                    }}
+                    options={supplierOptions}
+                    placeholder="Buscar o crear proveedor..."
+                    searchPlaceholder="Buscar proveedor..."
+                    emptyText="Sin proveedores coincidentes"
+                    onCreateNew={() => {
+                      setNewSupplierForm({
+                        nombre: flowForm.proveedor.trim(),
+                        telefono: '',
+                        direccion: '',
+                      });
+                      setNewSupplierOpen(true);
+                    }}
+                    createNewLabel="+ Nuevo proveedor..."
+                  />
+                </div>
+              </div>
+              <input
+                value={flowForm.proveedor}
+                onChange={(e) => setFlowForm((f) => ({ ...f, proveedor: e.target.value }))}
+                placeholder="Ej. ENEL / Claro / Distribuidora..."
+                className="w-full rounded-lg border border-slate-200 px-3 py-2"
+              />
+            </div>
+          )}
           <div>
             <label className="block font-medium text-slate-700 mb-1">Descripción *</label>
             <input
@@ -1444,6 +1512,12 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
                   <span className="text-[10px] uppercase text-slate-500">Usuario</span>
                   <p className="font-medium text-slate-700">{viewingEntry.usuario}</p>
                 </div>
+                {viewingEntry.proveedor && (
+                  <div className="col-span-2 sm:col-span-3">
+                    <span className="text-[10px] uppercase text-slate-500">Proveedor</span>
+                    <p className="font-medium text-slate-800">{viewingEntry.proveedor}</p>
+                  </div>
+                )}
                 <div className="col-span-2 sm:col-span-3">
                   <span className="text-[10px] uppercase text-slate-500">Línea de Negocio</span>
                   <p className="font-semibold text-[#1E3A8A]">
@@ -1728,6 +1802,84 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
             </div>
           );
         })()}
+      </Modal>
+
+      {/* Quick Create Supplier Modal */}
+      <Modal
+        open={newSupplierOpen}
+        onClose={() => setNewSupplierOpen(false)}
+        title="Nuevo Proveedor"
+        subtitle="Se guardará en Contactos y quedará seleccionado en el gasto"
+        maxWidth="max-w-md"
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!newSupplierForm.nombre.trim()) return;
+            const ok = applyAction(
+              (prev) =>
+                upsertContact(prev, {
+                  nombre: newSupplierForm.nombre.trim(),
+                  tipo: 'Proveedor',
+                  telefono: newSupplierForm.telefono.trim() || undefined,
+                  direccion: newSupplierForm.direccion.trim() || undefined,
+                  activo: true,
+                }),
+              'Proveedor creado y seleccionado.'
+            );
+            if (ok) {
+              setFlowForm((f) => ({ ...f, proveedor: newSupplierForm.nombre.trim() }));
+              setNewSupplierOpen(false);
+            }
+          }}
+          className="space-y-3 text-xs"
+        >
+          <div>
+            <label className="block font-medium text-slate-700 mb-1">Nombre *</label>
+            <input
+              required
+              value={newSupplierForm.nombre}
+              onChange={(e) => setNewSupplierForm((f) => ({ ...f, nombre: e.target.value }))}
+              placeholder="Ej. Distribuidora Central S.A."
+              className="w-full rounded-lg border border-slate-200 px-3 py-2"
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block font-medium text-slate-700 mb-1">Teléfono</label>
+              <input
+                value={newSupplierForm.telefono}
+                onChange={(e) => setNewSupplierForm((f) => ({ ...f, telefono: e.target.value }))}
+                placeholder="Ej. 8888-0000"
+                className="w-full rounded-lg border border-slate-200 px-3 py-2"
+              />
+            </div>
+            <div>
+              <label className="block font-medium text-slate-700 mb-1">Dirección</label>
+              <input
+                value={newSupplierForm.direccion}
+                onChange={(e) => setNewSupplierForm((f) => ({ ...f, direccion: e.target.value }))}
+                placeholder="Opcional"
+                className="w-full rounded-lg border border-slate-200 px-3 py-2"
+              />
+            </div>
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setNewSupplierOpen(false)}
+              className="rounded-lg border border-slate-200 px-4 py-2 font-medium text-slate-600"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              className="rounded-lg bg-[#1E3A8A] px-4 py-2 font-semibold text-white hover:bg-[#0F172A]"
+            >
+              Guardar Proveedor
+            </button>
+          </div>
+        </form>
       </Modal>
     </div>
   );

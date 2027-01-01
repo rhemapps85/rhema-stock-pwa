@@ -1381,6 +1381,7 @@ export function registerManualCashFlow(
     recurrencia?: 'Ninguna' | 'Semanal' | 'Quincenal' | 'Mensual';
     categoriaId?: string;
     distribucionLineas?: CashFlowLineSplit[];
+    proveedor?: string;
     adminOverride?: boolean;
   }
 ): ActionResult {
@@ -1447,6 +1448,7 @@ export function registerManualCashFlow(
     recurrencia: input.recurrencia || 'Ninguna',
     referenciaTipo: 'Manual',
     ...(cleanSplits ? { distribucionLineas: cleanSplits } : input.categoriaId ? { categoriaId: input.categoriaId } : {}),
+    ...(input.proveedor?.trim() ? { proveedor: input.proveedor.trim() } : {}),
     usuario: state.config.usuarioActual,
   };
 
@@ -2086,6 +2088,7 @@ export function updateManualCashFlow(
     recurrencia?: 'Ninguna' | 'Semanal' | 'Quincenal' | 'Mensual';
     categoriaId?: string;
     distribucionLineas?: CashFlowLineSplit[];
+    proveedor?: string;
     adminOverride?: boolean;
   }
 ): ActionResult {
@@ -2178,6 +2181,7 @@ export function updateManualCashFlow(
     recurrencia: input.recurrencia || 'Ninguna',
     categoriaId: cleanSplits ? undefined : input.categoriaId || undefined,
     distribucionLineas: cleanSplits,
+    proveedor: input.proveedor?.trim() || undefined,
   };
 
   const accountingAccounts = ensureAccountingAccounts(state);

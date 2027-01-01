@@ -607,7 +607,7 @@ export function buildManualCashFlowJournalEntry(
   return finalizeEntry({
     numero,
     fecha: entry.fecha,
-    descripcion: `${entry.rubro} · ${entry.descripcion}`,
+    descripcion: `${entry.rubro} · ${entry.descripcion}${entry.proveedor ? ` (${entry.proveedor})` : ''}`,
     origenTipo: 'CashFlow',
     origenId: entry.id,
     tasaCambio: entry.tasaCambio,
