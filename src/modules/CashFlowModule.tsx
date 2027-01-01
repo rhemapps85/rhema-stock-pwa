@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { ArrowLeftRight, Edit2, Eye, Landmark, Lock, Plus, Trash2, Unlock } from 'lucide-react';
 import { Modal } from '../components/ui/Modal';
+import { SearchableSelect } from '../components/ui/SearchableSelect';
 import {
   cancelPayablePayment,
   cancelPurchase,
@@ -84,6 +85,16 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
   const filteredFlow = state.cashFlow.filter(
     (c) => filterNat === 'ALL' || c.naturaleza === filterNat
   );
+
+  const rubroOptions = useMemo(() => {
+    const rawList =
+      flowForm.tipo === 'EGRESO' ? state.config.rubrosGasto : state.config.rubrosIngreso;
+    const unique = Array.from(new Set([...rawList, ...(flowForm.rubro ? [flowForm.rubro] : [])]));
+    return unique
+      .slice()
+      .sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' }))
+      .map((r) => ({ value: r, label: r }));
+  }, [flowForm.tipo, flowForm.rubro, state.config.rubrosGasto, state.config.rubrosIngreso]);
 
   const openNewAccount = () => {
     setEditingAccount(null);
@@ -774,21 +785,15 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
               </select>
             </div>
             <div>
-              <label className="block font-medium text-slate-700 mb-1">Rubro</label>
-              <select
+              <label className="block font-medium text-slate-700 mb-1">Rubro / Concepto</label>
+              <SearchableSelect
                 value={flowForm.rubro}
-                onChange={(e) => setFlowForm((f) => ({ ...f, rubro: e.target.value }))}
-                className="w-full rounded-lg border border-slate-200 px-3 py-2"
-              >
-                {(flowForm.tipo === 'EGRESO'
-                  ? state.config.rubrosGasto
-                  : state.config.rubrosIngreso
-                ).map((r) => (
-                  <option key={r} value={r}>
-                    {r}
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => setFlowForm((f) => ({ ...f, rubro: val }))}
+                options={rubroOptions}
+                placeholder="Seleccionar rubro..."
+                searchPlaceholder="Buscar rubro o concepto..."
+                emptyText="No se encontró ese rubro"
+              />
             </div>
           </div>
           <div>
