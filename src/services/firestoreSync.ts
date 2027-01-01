@@ -17,6 +17,7 @@ export const SHARED_WORKSPACE_ID = 'main';
 
 export const FIRESTORE_COLLECTIONS = [
   'config',
+  'businessLines',
   'categories',
   'products',
   'contacts',

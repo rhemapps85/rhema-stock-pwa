@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { ArrowLeftRight, Edit2, Eye, Landmark, Lock, Plus, Trash2, Unlock } from 'lucide-react';
 import { Modal } from '../components/ui/Modal';
 import { SearchableSelect } from '../components/ui/SearchableSelect';
+import { ensureBusinessLines } from '../store/accounting';
 import {
   cancelPayablePayment,
   cancelPurchase,
@@ -806,10 +807,10 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
                 const val = e.target.value;
                 setFlowForm((f) => ({ ...f, categoriaId: val }));
                 if (val === '__SPLIT__' && flowSplits.length === 0) {
-                  const activeCats = state.categories.filter((c) => c.estado === 'Activa');
-                  if (activeCats.length > 0) {
+                  const activeLines = ensureBusinessLines(state).filter((b) => b.activo);
+                  if (activeLines.length > 0) {
                     setFlowSplits(
-                      activeCats.slice(0, 2).map((c) => ({ categoriaId: c.id, montoOriginal: 0 }))
+                      activeLines.slice(0, 2).map((b) => ({ categoriaId: b.id, montoOriginal: 0 }))
                     );
                   }
                 }
@@ -818,11 +819,11 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
             >
               <option value="">General / Todas las líneas</option>
               <option value="__SPLIT__">Prorratear entre varias líneas (por monto)</option>
-              {state.categories
-                .filter((c) => c.estado === 'Activa')
-                .map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.nombre}
+              {ensureBusinessLines(state)
+                .filter((b) => b.activo)
+                .map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.nombre}
                   </option>
                 ))}
             </select>
@@ -857,13 +858,13 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
                   <button
                     type="button"
                     onClick={() => {
-                      const activeCats = state.categories.filter((c) => c.estado === 'Activa');
+                      const activeLines = ensureBusinessLines(state).filter((b) => b.activo);
                       const used = new Set(flowSplits.map((s) => s.categoriaId));
-                      const nextCat = activeCats.find((c) => !used.has(c.id)) || activeCats[0];
-                      if (!nextCat) return;
+                      const nextLine = activeLines.find((b) => !used.has(b.id)) || activeLines[0];
+                      if (!nextLine) return;
                       setFlowSplits((prev) => [
                         ...prev,
-                        { categoriaId: nextCat.id, montoOriginal: 0 },
+                        { categoriaId: nextLine.id, montoOriginal: 0 },
                       ]);
                     }}
                     className="inline-flex items-center gap-1 rounded-md bg-[#1E3A8A] px-2 py-1 text-[11px] font-semibold text-white hover:bg-[#0F172A]"
@@ -885,11 +886,11 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
                       }}
                       className="flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"
                     >
-                      {state.categories
-                        .filter((c) => c.estado === 'Activa')
-                        .map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.nombre}
+                      {ensureBusinessLines(state)
+                        .filter((b) => b.activo)
+                        .map((b) => (
+                          <option key={b.id} value={b.id}>
+                            {b.nombre}
                           </option>
                         ))}
                     </select>

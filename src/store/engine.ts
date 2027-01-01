@@ -4,6 +4,7 @@ import {
   type AccountingAccount,
   type AppState,
   type AuditLogEntry,
+  type BusinessLine,
   type CashFlowEntry,
   type CashFlowLineSplit,
   type Category,
@@ -43,6 +44,7 @@ import {
   buildReceivablePaymentJournalEntry,
   buildSaleJournalEntry,
   ensureAccountingAccounts,
+  ensureBusinessLines,
   nextJournalNumber,
   rebuildAllJournalEntries,
   removeJournalForOrigin,
@@ -113,6 +115,96 @@ export function canWriteInPeriod(
   return { allowed: true };
 }
 
+export function upsertBusinessLine(
+  state: AppState,
+  line: Omit<BusinessLine, 'id' | 'creadoEn'> & { id?: string }
+): ActionResult {
+  if (state.config.rolActual === 'Solo lectura') {
+    return { ok: false, error: 'Permiso denegado: rol Solo lectura.', state };
+  }
+  const cleanName = line.nombre.trim();
+  if (!cleanName) {
+    return { ok: false, error: 'El nombre de la línea de negocio es obligatorio.', state };
+  }
+
+  const currentLines = ensureBusinessLines(state);
+  const isEdit = Boolean(line.id && currentLines.some((b) => b.id === line.id));
+  const id = line.id || generateNextDocNumber('LN', currentLines.map((b) => b.id));
+  const newLine: BusinessLine = {
+    id,
+    nombre: cleanName,
+    color: line.color || '#1E3A8A',
+    cuentaInventarioId: line.cuentaInventarioId || 'ACC-1103',
+    activo: line.activo ?? true,
+    creadoEn: isEdit
+      ? currentLines.find((b) => b.id === id)!.creadoEn
+      : new Date().toISOString(),
+  };
+
+  const businessLines = isEdit
+    ? currentLines.map((b) => (b.id === id ? newLine : b))
+    : [...currentLines, newLine];
+
+  return {
+    ok: true,
+    state: {
+      ...state,
+      businessLines,
+      auditLog: appendAudit(
+        state,
+        'Parametrización',
+        isEdit ? 'EDITAR_LINEA_NEGOCIO' : 'CREAR_LINEA_NEGOCIO',
+        id,
+        cleanName
+      ),
+      syncQueue: enqueueSync(state, 'businessLines', newLine),
+    },
+  };
+}
+
+export function deleteBusinessLine(state: AppState, lineId: string): ActionResult {
+  if (state.config.rolActual === 'Solo lectura') {
+    return { ok: false, error: 'Permiso denegado: rol Solo lectura.', state };
+  }
+  const currentLines = ensureBusinessLines(state);
+  const target = currentLines.find((b) => b.id === lineId);
+  if (!target) {
+    return { ok: false, error: 'Línea de negocio no encontrada.', state };
+  }
+  const hasCategories = state.categories.some(
+    (c) => (c.lineaNegocioId || c.categoriaPadreId || c.id) === lineId
+  );
+  if (hasCategories) {
+    return {
+      ok: false,
+      error: 'No se puede eliminar: tiene categorías de inventario vinculadas.',
+      state,
+    };
+  }
+  const hasCashFlow = state.cashFlow.some(
+    (c) =>
+      c.categoriaId === lineId ||
+      (c.distribucionLineas || []).some((s) => s.categoriaId === lineId)
+  );
+  if (hasCashFlow) {
+    return {
+      ok: false,
+      error: 'No se puede eliminar: tiene movimientos de caja vinculados.',
+      state,
+    };
+  }
+
+  return {
+    ok: true,
+    state: {
+      ...state,
+      businessLines: currentLines.filter((b) => b.id !== lineId),
+      auditLog: appendAudit(state, 'Parametrización', 'ELIMINAR_LINEA_NEGOCIO', lineId, target.nombre),
+      syncQueue: enqueueSync(state, 'businessLines', { deletedId: lineId }),
+    },
+  };
+}
+
 export function upsertCategory(
   state: AppState,
   category: Omit<Category, 'id' | 'creadoEn'> & { id?: string }
@@ -134,6 +226,7 @@ export function upsertCategory(
     prefijoSku: cleanPrefix,
     descripcion: category.descripcion.trim(),
     categoriaPadreId: category.categoriaPadreId || null,
+    ...(category.lineaNegocioId ? { lineaNegocioId: category.lineaNegocioId } : {}),
     color: category.color || '#1E3A8A',
     stockMinimoDefault: Math.max(0, Number(category.stockMinimoDefault) || 0),
     permitirVentaSinStock: Boolean(category.permitirVentaSinStock),
@@ -550,7 +643,8 @@ export function registerPurchase(
     purchase,
     nextJournalNumber(state),
     state.categories,
-    state.accounts
+    state.accounts,
+    ensureBusinessLines(state)
   );
 
   const nextState: AppState = {
@@ -755,7 +849,8 @@ export function updatePurchase(
         updatedPurchase,
         nextJournalNumber(applied.state),
         applied.state.categories,
-        applied.state.accounts
+        applied.state.accounts,
+        ensureBusinessLines(applied.state)
       )
     ),
     auditLog: appendAudit(
@@ -1012,7 +1107,8 @@ export function registerSale(
     sale,
     nextJournalNumber(state),
     state.categories,
-    state.accounts
+    state.accounts,
+    ensureBusinessLines(state)
   );
 
   const nextState: AppState = {
@@ -2365,7 +2461,8 @@ export function updateSale(
         updatedSale,
         nextJournalNumber(applied.state),
         applied.state.categories,
-        applied.state.accounts
+        applied.state.accounts,
+        ensureBusinessLines(applied.state)
       )
     ),
     auditLog: appendAudit(

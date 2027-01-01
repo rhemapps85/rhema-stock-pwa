@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { Modal } from '../components/ui/Modal';
 import { SearchableSelect } from '../components/ui/SearchableSelect';
-import { ensureAccountingAccounts } from '../store/accounting';
+import { ensureBusinessLines } from '../store/accounting';
 import {
   adjustStock,
   deleteCategory,
@@ -77,6 +77,7 @@ export const InventoryModule: React.FC<Props> = ({ state, applyAction }) => {
   });
 
   // Category modal
+  const businessLines = useMemo(() => ensureBusinessLines(state), [state]);
   const [catModalOpen, setCatModalOpen] = useState(false);
   const [editingCategory, setEditingCategory] = useState<Category | null>(null);
   const [catForm, setCatForm] = useState({
@@ -84,6 +85,7 @@ export const InventoryModule: React.FC<Props> = ({ state, applyAction }) => {
     prefijoSku: '',
     descripcion: '',
     categoriaPadreId: '',
+    lineaNegocioId: '',
     color: '#1E3A8A',
     stockMinimoDefault: 10,
     permitirVentaSinStock: false,
@@ -279,8 +281,6 @@ export const InventoryModule: React.FC<Props> = ({ state, applyAction }) => {
     if (ok) setProdModalOpen(false);
   };
 
-  const accountingAccounts = useMemo(() => ensureAccountingAccounts(state), [state]);
-
   const openNewCategory = () => {
     setEditingCategory(null);
     setCatForm({
@@ -288,6 +288,7 @@ export const InventoryModule: React.FC<Props> = ({ state, applyAction }) => {
       prefijoSku: '',
       descripcion: '',
       categoriaPadreId: '',
+      lineaNegocioId: businessLines[0]?.id || '',
       color: '#1E3A8A',
       stockMinimoDefault: 10,
       permitirVentaSinStock: false,
@@ -307,6 +308,7 @@ export const InventoryModule: React.FC<Props> = ({ state, applyAction }) => {
       prefijoSku: c.prefijoSku,
       descripcion: c.descripcion,
       categoriaPadreId: c.categoriaPadreId || '',
+      lineaNegocioId: c.lineaNegocioId || c.categoriaPadreId || businessLines[0]?.id || '',
       color: c.color,
       stockMinimoDefault: c.stockMinimoDefault,
       permitirVentaSinStock: c.permitirVentaSinStock,
@@ -743,6 +745,16 @@ export const InventoryModule: React.FC<Props> = ({ state, applyAction }) => {
                     {c.descripcion || 'Sin descripción.'}
                   </p>
                   <div className="mt-3 flex flex-wrap gap-2 text-[11px] text-slate-500">
+                    {(() => {
+                      const bl = businessLines.find(
+                        (b) => b.id === (c.lineaNegocioId || c.categoriaPadreId || c.id)
+                      );
+                      return bl ? (
+                        <span className="rounded bg-blue-50 px-2 py-0.5 font-medium text-[#1E3A8A]">
+                          Línea: {bl.nombre}
+                        </span>
+                      ) : null;
+                    })()}
                     <span className="rounded bg-slate-100 px-2 py-0.5">
                       {count} producto(s)
                     </span>
@@ -1356,36 +1368,30 @@ export const InventoryModule: React.FC<Props> = ({ state, applyAction }) => {
             />
             Permitir venta sin stock (heredable por sus productos)
           </label>
-          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2.5">
-            <div className="flex flex-col gap-0.5">
-              <p className="text-[11px] font-semibold text-slate-800">
-                Cuenta Contable de Inventario (para Balance General)
-              </p>
-              <p className="text-[11px] text-slate-500">
-                Las ventas (<span className="font-mono">4101</span>), costos (
-                <span className="font-mono">5101</span>) y gastos (<span className="font-mono">6101</span>)
-                se unifican y se separan automáticamente por Línea de Negocio.
-              </p>
-            </div>
+          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2">
             <div>
-              <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                Cuenta de Inventario
+              <label className="block text-[11px] font-semibold text-slate-800 mb-1">
+                Línea de Negocio a la que pertenece esta Categoría
               </label>
               <select
-                value={catForm.cuentaInventarioId}
+                value={catForm.lineaNegocioId}
                 onChange={(e) =>
-                  setCatForm((f) => ({ ...f, cuentaInventarioId: e.target.value }))
+                  setCatForm((f) => ({ ...f, lineaNegocioId: e.target.value }))
                 }
-                className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5"
+                className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2"
               >
-                {accountingAccounts
-                  .filter((a) => a.activo && a.tipo === 'Activo')
-                  .map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.codigo} · {a.nombre}
+                {businessLines
+                  .filter((b) => b.activo || b.id === catForm.lineaNegocioId)
+                  .map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.nombre}
                     </option>
                   ))}
               </select>
+              <p className="mt-1 text-[11px] text-slate-500">
+                La cuenta de inventario y los reportes financieros se parametrizan en{' '}
+                <span className="font-medium text-slate-700">Parametrización → Líneas de Negocio</span>.
+              </p>
             </div>
           </div>
           <div className="flex justify-end gap-2 pt-2">

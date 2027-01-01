@@ -40,12 +40,22 @@ export interface DualCurrencyAmount {
   montoUSD: number;
 }
 
+export interface BusinessLine {
+  id: string; // e.g. LN-001
+  nombre: string;
+  color: string;
+  cuentaInventarioId?: string;
+  activo: boolean;
+  creadoEn: string;
+}
+
 export interface Category {
   id: string; // ID_Categoria e.g. CAT-001
   nombre: string;
   prefijoSku: string; // e.g. PALA, PALC, TOPP
   descripcion: string;
   categoriaPadreId?: string | null;
+  lineaNegocioId?: string;
   color: string; // hex color for subtle badge/accent
   stockMinimoDefault: number;
   permitirVentaSinStock: boolean;
@@ -427,6 +437,7 @@ export interface JournalEntry {
 
 export interface AppState {
   config: BusinessConfig;
+  businessLines?: BusinessLine[];
   categories: Category[];
   products: Product[];
   contacts?: Contact[];

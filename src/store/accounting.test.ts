@@ -18,6 +18,8 @@ import {
   registerManualReceivable,
   registerSale,
   upsertAccount,
+  upsertBusinessLine,
+  upsertCategory,
 } from './engine';
 import { isCreditCardAccountType } from '../types/domain';
 import { computeDashboardKPIs } from '../utils/analytics';
@@ -492,5 +494,93 @@ describe('Accounting Engine (Partida Doble)', () => {
       catB.id
     );
     expect(pnlB.totalGastos).toBe(400);
+  });
+
+  it('separates BusinessLine (Parametrization) from product Category (Inventory) and rolls up P&L', () => {
+    const demo = createPaletasDemoState();
+    const rebuilt = rebuildAccountingHistory(demo);
+    expect(rebuilt.ok).toBe(true);
+
+    // 1. Create a dedicated BusinessLine with its own inventory account ACC-1104
+    const blRes = upsertBusinessLine(rebuilt.state, {
+      nombre: 'Heladería Integral',
+      color: '#1E3A8A',
+      cuentaInventarioId: 'ACC-1104',
+      activo: true,
+    });
+    expect(blRes.ok).toBe(true);
+    const heladeria = blRes.state.businessLines!.find((b) => b.nombre === 'Heladería Integral')!;
+
+    // 2. Create a product Category "Yogures" linked to Heladería Integral
+    const catRes = upsertCategory(blRes.state, {
+      nombre: 'Yogures',
+      prefijoSku: 'YOG',
+      descripcion: 'Yogures artesanales',
+      lineaNegocioId: heladeria.id,
+      color: '#10B981',
+      stockMinimoDefault: 5,
+      permitirVentaSinStock: false,
+      estado: 'Activa',
+    });
+    expect(catRes.ok).toBe(true);
+    const yoguresCat = catRes.state.categories.find((c) => c.nombre === 'Yogures')!;
+    expect(yoguresCat.lineaNegocioId).toBe(heladeria.id);
+
+    // 3. Add a product in Yogures and sell 2 units
+    const yogurProd = {
+      ...catRes.state.products[0],
+      id: 'PRD-YOG-1',
+      sku: 'YOG-001',
+      nombre: 'Yogur Griego',
+      categoriaId: yoguresCat.id,
+      costoUnitarioNIO: 50,
+      precioVentaNIO: 120,
+      stockActual: 10,
+    };
+    const withProd = {
+      ...catRes.state,
+      products: [...catRes.state.products, yogurProd],
+    };
+    const saleRes = registerSale(withProd, {
+      fecha: new Date().toISOString(),
+      cliente: 'Cliente Yogur',
+      metodoPago: 'Efectivo',
+      cuentaId: withProd.accounts[0].id,
+      moneda: 'NIO',
+      descuentoNIO: 0,
+      lineas: [{ productoId: yogurProd.id, cantidad: 2, precioUnitarioNIO: 120 }],
+    });
+    expect(saleRes.ok).toBe(true);
+
+    // Inventory should hit ACC-1104 (from BusinessLine), revenue 4101, COGS 5101, tagged with heladeria.id
+    const saleEntry = saleRes.state.journalEntries![0];
+    expect(saleEntry.lineas.find((l) => l.cuentaCodigo === '4101' && l.categoriaId === heladeria.id)?.haberNIO).toBe(240);
+    expect(saleEntry.lineas.find((l) => l.cuentaCodigo === '5101' && l.categoriaId === heladeria.id)?.debeNIO).toBe(100);
+    expect(saleEntry.lineas.find((l) => l.cuentaCodigo === '1104' && l.categoriaId === heladeria.id)?.haberNIO).toBe(100);
+
+    // 4. Register an expense directly to heladeria.id and check P&L
+    const expRes = registerManualCashFlow(saleRes.state, {
+      fecha: new Date().toISOString(),
+      tipo: 'EGRESO',
+      rubro: 'Publicidad',
+      descripcion: 'Promo Yogures',
+      cuentaId: saleRes.state.accounts[0].id,
+      moneda: 'NIO',
+      montoOriginal: 40,
+      categoriaId: heladeria.id,
+    });
+    expect(expRes.ok).toBe(true);
+
+    const pnl = computeIncomeStatement(
+      expRes.state.accountingAccounts || [],
+      expRes.state.journalEntries || [],
+      undefined,
+      new Set(['ACC-4101', 'ACC-5101', 'ACC-1104']),
+      new Set([heladeria.id, yoguresCat.id])
+    );
+    expect(pnl.totalIngresos).toBe(240);
+    expect(pnl.costoVentas).toBe(100);
+    expect(pnl.totalGastos).toBe(40);
+    expect(pnl.utilidadNeta).toBe(100);
   });
 });

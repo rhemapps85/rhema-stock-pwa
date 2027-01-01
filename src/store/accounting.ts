@@ -3,6 +3,7 @@ import {
   type AccountFund,
   type AccountingAccount,
   type AppState,
+  type BusinessLine,
   type CashFlowEntry,
   type Category,
   type InventoryMovement,
@@ -51,6 +52,29 @@ export function ensureAccountingAccounts(state: Pick<AppState, 'accountingAccoun
     }
   }
   return merged.sort((a, b) => a.codigo.localeCompare(b.codigo));
+}
+
+export function ensureBusinessLines(
+  state: Pick<AppState, 'businessLines' | 'categories'>
+): BusinessLine[] {
+  if (state.businessLines && state.businessLines.length > 0) {
+    return state.businessLines;
+  }
+  const rootCats = state.categories.filter((c) => !c.categoriaPadreId);
+  const source = rootCats.length > 0 ? rootCats : state.categories;
+  return source.map((c) => ({
+    id: c.id,
+    nombre: c.nombre,
+    color: c.color || '#1E3A8A',
+    cuentaInventarioId: c.cuentaInventarioId || 'ACC-1103',
+    activo: c.estado !== 'Inactiva',
+    creadoEn: c.creadoEn,
+  }));
+}
+
+export function resolveCategoryBusinessLineId(cat: Category | undefined): string | undefined {
+  if (!cat) return undefined;
+  return cat.lineaNegocioId || cat.categoriaPadreId || cat.id;
 }
 
 function resolveAccount(accounts: AccountingAccount[], codigo: string): AccountingAccount {
@@ -164,13 +188,15 @@ export function buildSaleJournalEntry(
   sale: Sale,
   numero: string,
   categories: Category[] = [],
-  fundAccounts: AccountFund[] = []
+  fundAccounts: AccountFund[] = [],
+  businessLines: BusinessLine[] = []
 ): JournalEntry | null {
   const total = round2(sale.totalNIO);
   const delivery = round2(sale.deliveryNIO || 0);
   const ventasNetas = round2(Math.max(0, total - delivery));
   const costoTotal = round2(sale.costoTotalNIO || 0);
   const catMap = new Map(categories.map((c) => [c.id, c]));
+  const lineMap = new Map(businessLines.map((b) => [b.id, b]));
   const lineas: JournalLine[] = [];
 
   if (total > 0) {
@@ -187,11 +213,13 @@ export function buildSaleJournalEntry(
       if (sale.lineas.length > 0 && rawSubtotalSum > 0) {
         const revAcc = resolveAccount(accounts, '4101');
         for (const l of sale.lineas) {
-          const key = `${revAcc.id}::${l.categoriaId || ''}`;
+          const cat = catMap.get(l.categoriaId);
+          const lineId = resolveCategoryBusinessLineId(cat) || l.categoriaId;
+          const key = `${revAcc.id}::${lineId || ''}`;
           const share = round2((l.subtotalNIO / rawSubtotalSum) * ventasNetas);
           const existing = revByAcc.get(key);
           if (existing) existing.amount = round2(existing.amount + share);
-          else revByAcc.set(key, { acc: revAcc, categoriaId: l.categoriaId, amount: share });
+          else revByAcc.set(key, { acc: revAcc, categoriaId: lineId, amount: share });
         }
         // Fix rounding drift on revenue lines so sum === ventasNetas
         const sumRev = round2(Array.from(revByAcc.values()).reduce((a, b) => a + b.amount, 0));
@@ -228,15 +256,21 @@ export function buildSaleJournalEntry(
         const lineCogs = round2((l.cantidad * l.costoUnitarioNIO / rawCogsSum) * costoTotal);
         if (lineCogs <= 0) continue;
         const cat = catMap.get(l.categoriaId);
-        const invAcc = resolveAccountByIdOrCode(accounts, cat?.cuentaInventarioId, '1103');
-        const cogsKey = `${cogsAcc.id}::${l.categoriaId || ''}`;
-        const invKey = `${invAcc.id}::${l.categoriaId || ''}`;
+        const lineId = resolveCategoryBusinessLineId(cat) || l.categoriaId;
+        const bLine = lineId ? lineMap.get(lineId) : undefined;
+        const invAcc = resolveAccountByIdOrCode(
+          accounts,
+          bLine?.cuentaInventarioId || cat?.cuentaInventarioId,
+          '1103'
+        );
+        const cogsKey = `${cogsAcc.id}::${lineId || ''}`;
+        const invKey = `${invAcc.id}::${lineId || ''}`;
         const eCogs = cogsByAcc.get(cogsKey);
         if (eCogs) eCogs.amount = round2(eCogs.amount + lineCogs);
-        else cogsByAcc.set(cogsKey, { acc: cogsAcc, categoriaId: l.categoriaId, amount: lineCogs });
+        else cogsByAcc.set(cogsKey, { acc: cogsAcc, categoriaId: lineId, amount: lineCogs });
         const eInv = invByAcc.get(invKey);
         if (eInv) eInv.amount = round2(eInv.amount + lineCogs);
-        else invByAcc.set(invKey, { acc: invAcc, categoriaId: l.categoriaId, amount: lineCogs });
+        else invByAcc.set(invKey, { acc: invAcc, categoriaId: lineId, amount: lineCogs });
       }
       const sumCogs = round2(Array.from(cogsByAcc.values()).reduce((a, b) => a + b.amount, 0));
       const cogsDiff = round2(costoTotal - sumCogs);
@@ -275,23 +309,32 @@ export function buildPurchaseJournalEntry(
   purchase: Purchase,
   numero: string,
   categories: Category[] = [],
-  fundAccounts: AccountFund[] = []
+  fundAccounts: AccountFund[] = [],
+  businessLines: BusinessLine[] = []
 ): JournalEntry | null {
   const total = round2(purchase.totalNIO);
   if (total <= 0) return null;
   const catMap = new Map(categories.map((c) => [c.id, c]));
+  const lineMap = new Map(businessLines.map((b) => [b.id, b]));
   const lineas: JournalLine[] = [];
 
   const rawLinesSum = purchase.lineas.reduce((acc, l) => acc + l.subtotalNIO, 0);
   if (purchase.lineas.length > 0 && rawLinesSum > 0) {
-    const invByAcc = new Map<string, { acc: AccountingAccount; amount: number }>();
+    const invByAcc = new Map<string, { acc: AccountingAccount; categoriaId?: string; amount: number }>();
     for (const l of purchase.lineas) {
       const cat = catMap.get(l.categoriaId);
-      const invAcc = resolveAccountByIdOrCode(accounts, cat?.cuentaInventarioId, '1103');
+      const lineId = resolveCategoryBusinessLineId(cat) || l.categoriaId;
+      const bLine = lineId ? lineMap.get(lineId) : undefined;
+      const invAcc = resolveAccountByIdOrCode(
+        accounts,
+        bLine?.cuentaInventarioId || cat?.cuentaInventarioId,
+        '1103'
+      );
+      const key = `${invAcc.id}::${lineId || ''}`;
       const share = round2((l.subtotalNIO / rawLinesSum) * total);
-      const existing = invByAcc.get(invAcc.id);
+      const existing = invByAcc.get(key);
       if (existing) existing.amount = round2(existing.amount + share);
-      else invByAcc.set(invAcc.id, { acc: invAcc, amount: share });
+      else invByAcc.set(key, { acc: invAcc, categoriaId: lineId, amount: share });
     }
     const sumInv = round2(Array.from(invByAcc.values()).reduce((a, b) => a + b.amount, 0));
     const invDiff = round2(total - sumInv);
@@ -299,9 +342,9 @@ export function buildPurchaseJournalEntry(
     if (firstInv && invDiff !== 0) {
       firstInv.amount = round2(firstInv.amount + invDiff);
     }
-    for (const { acc, amount } of invByAcc.values()) {
+    for (const { acc, categoriaId, amount } of invByAcc.values()) {
       if (amount > 0) {
-        lineas.push(makeLineForAccount(acc, amount, 0, `Entrada compra ${purchase.numero}`));
+        lineas.push(makeLineForAccount(acc, amount, 0, `Entrada compra ${purchase.numero}`, categoriaId));
       }
     }
   } else {
@@ -642,15 +685,16 @@ export function rebuildAllJournalEntries(state: AppState): JournalEntry[] {
   const nextNum = () => `AST-${String(seq++).padStart(4, '0')}`;
 
   const cats = state.categories || [];
+  const businessLines = ensureBusinessLines(state);
   const rubroMap = state.config.rubroAccountMap || {};
   const fundAccounts = state.accounts || [];
 
   for (const s of state.sales) {
-    const e = buildSaleJournalEntry(accounts, s, nextNum(), cats, fundAccounts);
+    const e = buildSaleJournalEntry(accounts, s, nextNum(), cats, fundAccounts, businessLines);
     if (e) rawEntries.push(e);
   }
   for (const p of state.purchases) {
-    const e = buildPurchaseJournalEntry(accounts, p, nextNum(), cats, fundAccounts);
+    const e = buildPurchaseJournalEntry(accounts, p, nextNum(), cats, fundAccounts, businessLines);
     if (e) rawEntries.push(e);
   }
   for (const r of state.receivables) {
@@ -712,7 +756,7 @@ export function computeTrialBalance(
   accounts: AccountingAccount[],
   entries: JournalEntry[],
   monthFilter?: string,
-  lineFilter?: { categoryId?: string; accountIds?: Set<string> }
+  lineFilter?: { categoryId?: string | Set<string>; accountIds?: Set<string> }
 ): {
   rows: TrialBalanceRow[];
   totalDebe: number;
@@ -729,12 +773,19 @@ export function computeTrialBalance(
     map.set(acc.id, { debe: 0, haber: 0 });
   }
 
+  const catSet =
+    lineFilter?.categoryId instanceof Set
+      ? lineFilter.categoryId
+      : lineFilter?.categoryId
+        ? new Set([lineFilter.categoryId])
+        : null;
+
   for (const entry of filtered) {
     for (const line of entry.lineas) {
-      if (lineFilter?.categoryId) {
+      if (catSet) {
         if (line.categoriaId) {
-          if (line.categoriaId !== lineFilter.categoryId) continue;
-        } else if (!lineFilter.accountIds?.has(line.cuentaContableId)) {
+          if (!catSet.has(line.categoriaId)) continue;
+        } else if (!lineFilter?.accountIds?.has(line.cuentaContableId)) {
           continue;
         }
       } else if (lineFilter?.accountIds && !lineFilter.accountIds.has(line.cuentaContableId)) {
@@ -786,7 +837,7 @@ export function computeIncomeStatement(
   entries: JournalEntry[],
   monthFilter?: string,
   accountIdsFilter?: Set<string>,
-  categoryIdFilter?: string
+  categoryIdFilter?: string | Set<string>
 ) {
   const { rows: allRows } = computeTrialBalance(
     accounts,
@@ -869,7 +920,7 @@ export function computeBalanceSheet(
   entries: JournalEntry[],
   upToMonth?: string,
   accountIdsFilter?: Set<string>,
-  categoryIdFilter?: string
+  categoryIdFilter?: string | Set<string>
 ) {
   const filteredEntries = upToMonth
     ? entries.filter((e) => e.fecha.slice(0, 7) <= upToMonth)

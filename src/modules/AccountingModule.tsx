@@ -16,6 +16,7 @@ import {
   computeIncomeStatement,
   computeTrialBalance,
   ensureAccountingAccounts,
+  ensureBusinessLines,
 } from '../store/accounting';
 import {
   deleteManualJournalEntry,
@@ -117,17 +118,29 @@ export const AccountingModule: React.FC<Props> = ({ state, applyAction }) => {
     return { liquidezNIO, saldo1101, diff };
   }, [state.accounts, entries, rate]);
 
+  const businessLines = useMemo(() => ensureBusinessLines(state), [state]);
+
   const selectedBusinessLine = useMemo(
-    () => state.categories.find((c) => c.id === businessLineId) || null,
-    [state.categories, businessLineId]
+    () => businessLines.find((b) => b.id === businessLineId) || null,
+    [businessLines, businessLineId]
   );
+
+  const matchingCategoryIds = useMemo(() => {
+    if (!selectedBusinessLine) return undefined;
+    const ids = new Set<string>([selectedBusinessLine.id]);
+    for (const c of state.categories) {
+      if ((c.lineaNegocioId || c.categoriaPadreId || c.id) === selectedBusinessLine.id) {
+        ids.add(c.id);
+      }
+    }
+    return ids;
+  }, [selectedBusinessLine, state.categories]);
 
   const lineAccountIds = useMemo(() => {
     if (!selectedBusinessLine) return undefined;
     return new Set<string>([
       'ACC-4101',
       'ACC-5101',
-      'ACC-6101',
       selectedBusinessLine.cuentaInventarioId || 'ACC-1103',
     ]);
   }, [selectedBusinessLine]);
@@ -139,9 +152,9 @@ export const AccountingModule: React.FC<Props> = ({ state, applyAction }) => {
         entries,
         monthFilter || undefined,
         lineAccountIds,
-        selectedBusinessLine?.id
+        matchingCategoryIds
       ),
-    [accounts, entries, monthFilter, lineAccountIds, selectedBusinessLine]
+    [accounts, entries, monthFilter, lineAccountIds, matchingCategoryIds]
   );
 
   const balanceSheet = useMemo(
@@ -151,9 +164,9 @@ export const AccountingModule: React.FC<Props> = ({ state, applyAction }) => {
         entries,
         monthFilter || undefined,
         lineAccountIds,
-        selectedBusinessLine?.id
+        matchingCategoryIds
       ),
-    [accounts, entries, monthFilter, lineAccountIds, selectedBusinessLine]
+    [accounts, entries, monthFilter, lineAccountIds, matchingCategoryIds]
   );
 
   // Libro Mayor for selectedAccountId
@@ -669,9 +682,9 @@ export const AccountingModule: React.FC<Props> = ({ state, applyAction }) => {
                 className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-medium text-slate-800"
               >
                 <option value="ALL">Consolidado (Todo el Negocio)</option>
-                {state.categories.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    Línea: {c.nombre} ({c.prefijoSku})
+                {businessLines.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    Línea: {b.nombre}
                   </option>
                 ))}
               </select>
