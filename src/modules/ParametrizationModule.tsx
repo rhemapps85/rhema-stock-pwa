@@ -12,7 +12,12 @@ import {
 } from 'lucide-react';
 import { Modal } from '../components/ui/Modal';
 import { ensureAccountingAccounts } from '../store/accounting';
-import { deleteAccount, upsertAccount, upsertAccountingAccount } from '../store/engine';
+import {
+  deleteAccount,
+  deleteAccountingAccount,
+  upsertAccount,
+  upsertAccountingAccount,
+} from '../store/engine';
 import type { ActionResult } from '../store/engine';
 import {
   DEFAULT_ACCOUNT_TYPES,
@@ -843,13 +848,37 @@ export const ParametrizationModule: React.FC<Props> = ({
                   <td className="py-2 px-3 text-slate-600">{acc.tipo}</td>
                   <td className="py-2 px-3 text-slate-600">{acc.naturaleza}</td>
                   <td className="py-2 pl-3 text-right">
-                    <button
-                      type="button"
-                      onClick={() => openEditAccChart(acc)}
-                      className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
-                    >
-                      <Edit2 className="h-3 w-3" /> Editar
-                    </button>
+                    <div className="inline-flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => openEditAccChart(acc)}
+                        className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
+                      >
+                        <Edit2 className="h-3 w-3" /> Editar
+                      </button>
+                      {(!acc.sistema ||
+                        ['ACC-4103', 'ACC-4104', 'ACC-5102', 'ACC-5103'].includes(acc.id)) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (
+                              window.confirm(
+                                `¿Eliminar la cuenta contable "${acc.codigo} · ${acc.nombre}"?`
+                              )
+                            ) {
+                              applyAction(
+                                (prev) => deleteAccountingAccount(prev, acc.id),
+                                'Cuenta contable eliminada.'
+                              );
+                            }
+                          }}
+                          className="rounded-md p-1 text-rose-500 hover:bg-rose-50"
+                          title="Eliminar cuenta contable sin movimientos"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}

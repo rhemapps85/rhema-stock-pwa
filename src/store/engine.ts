@@ -2730,6 +2730,63 @@ export function upsertAccountingAccount(
   };
 }
 
+const DEPRECATED_ACCOUNTING_IDS = new Set(['ACC-4103', 'ACC-4104', 'ACC-5102', 'ACC-5103']);
+
+export function deleteAccountingAccount(state: AppState, accountId: string): ActionResult {
+  if (state.config.rolActual === 'Solo lectura') {
+    return { ok: false, error: 'Permiso denegado: rol Solo lectura.', state };
+  }
+  const current = ensureAccountingAccounts(state);
+  const acc = current.find((a) => a.id === accountId);
+  if (!acc) {
+    return { ok: false, error: 'Cuenta contable no encontrada.', state };
+  }
+  if (acc.sistema && !DEPRECATED_ACCOUNTING_IDS.has(acc.id)) {
+    return { ok: false, error: 'No se puede eliminar una cuenta base del sistema.', state };
+  }
+  const usedInEntries = (state.journalEntries || []).some((e) =>
+    e.lineas.some((l) => l.cuentaContableId === accountId)
+  );
+  if (usedInEntries) {
+    return {
+      ok: false,
+      error: 'No se puede eliminar: tiene asientos contables vinculados. Reconstruye o desactívala.',
+      state,
+    };
+  }
+  const usedInCategories = state.categories.some((c) => c.cuentaInventarioId === accountId);
+  if (usedInCategories) {
+    return {
+      ok: false,
+      error: 'No se puede eliminar: está asignada a una categoría de inventario.',
+      state,
+    };
+  }
+  const usedInRubros = Object.values(state.config.rubroAccountMap || {}).includes(accountId);
+  if (usedInRubros) {
+    return {
+      ok: false,
+      error: 'No se puede eliminar: está asignada a un concepto/rubro en Parametrización.',
+      state,
+    };
+  }
+
+  return {
+    ok: true,
+    state: {
+      ...state,
+      accountingAccounts: current.filter((a) => a.id !== accountId),
+      auditLog: appendAudit(
+        state,
+        'Contabilidad',
+        'ELIMINAR_CUENTA_CONTABLE',
+        accountId,
+        `${acc.codigo} - ${acc.nombre}`
+      ),
+    },
+  };
+}
+
 export function registerManualJournalEntry(
   state: AppState,
   input: {
@@ -2954,8 +3011,18 @@ export function rebuildAccountingHistory(state: AppState): ActionResult {
   if (state.config.rolActual === 'Solo lectura') {
     return { ok: false, error: 'Permiso denegado: rol Solo lectura.', state };
   }
-  const accountingAccounts = ensureAccountingAccounts(state);
-  const journalEntries = rebuildAllJournalEntries({ ...state, accountingAccounts });
+  const rawAccounts = ensureAccountingAccounts(state);
+  const journalEntries = rebuildAllJournalEntries({ ...state, accountingAccounts: rawAccounts });
+  const usedInEntries = new Set(
+    journalEntries.flatMap((e) => e.lineas.map((l) => l.cuentaContableId))
+  );
+  const usedInRubros = new Set(Object.values(state.config.rubroAccountMap || {}));
+  const accountingAccounts = rawAccounts.filter(
+    (a) =>
+      !DEPRECATED_ACCOUNTING_IDS.has(a.id) ||
+      usedInEntries.has(a.id) ||
+      usedInRubros.has(a.id)
+  );
 
   const rebuiltState: AppState = {
     ...state,
