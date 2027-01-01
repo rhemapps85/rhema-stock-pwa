@@ -232,12 +232,24 @@ export const InventoryModule: React.FC<Props> = ({ state, applyAction }) => {
     return { product, initialUnits, initialMonto, rows };
   }, [state.products, state.movements, effectiveClassicProdId]);
 
+  const buildNextSkuForCategory = (cat: Category | undefined) => {
+    const prefix = (cat?.prefijoSku || 'PRD').trim().toUpperCase();
+    let maxNum = 0;
+    for (const p of state.products) {
+      const upper = p.sku.toUpperCase();
+      if (upper.startsWith(`${prefix}-`)) {
+        const tail = Number(upper.slice(prefix.length + 1));
+        if (Number.isFinite(tail) && tail > maxNum) maxNum = tail;
+      }
+    }
+    return `${prefix}-${String(maxNum + 1).padStart(3, '0')}`;
+  };
+
   const openNewProduct = () => {
     const defaultCat = state.categories[0];
-    const nextNum = String(state.products.length + 1).padStart(3, '0');
     setEditingProduct(null);
     setProdForm({
-      sku: defaultCat ? `${defaultCat.prefijoSku}-${nextNum}` : `PRD-${nextNum}`,
+      sku: buildNextSkuForCategory(defaultCat),
       nombre: '',
       categoriaId: defaultCat?.id || '',
       unidad: 'Unidad',
@@ -1108,6 +1120,7 @@ export const InventoryModule: React.FC<Props> = ({ state, applyAction }) => {
                   setProdForm((f) => ({
                     ...f,
                     categoriaId: e.target.value,
+                    sku: !editingProduct ? buildNextSkuForCategory(cat) : f.sku,
                     stockMinimo: !editingProduct && cat ? cat.stockMinimoDefault : f.stockMinimo,
                   }));
                 }}
