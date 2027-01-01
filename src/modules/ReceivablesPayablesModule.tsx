@@ -18,7 +18,7 @@ import {
 import type { ActionResult } from '../store/engine';
 import type { AppState, CurrencyCode, Payable, Receivable } from '../types/domain';
 import { isPayableOverdue, isReceivableOverdue } from '../utils/analytics';
-import { formatDateNI, formatDateTimeNI, formatMoney } from '../utils/formatters';
+import { formatDateNI, formatDateTimeNI, formatMoney, round2 } from '../utils/formatters';
 
 interface Props {
   mode: 'cxc' | 'cxp';
@@ -221,6 +221,78 @@ export const ReceivablesPayablesModule: React.FC<Props> = ({ mode, state, applyA
   const items = isCxC ? state.receivables : state.payables;
   const payments = isCxC ? state.receivablePayments : state.payablePayments;
 
+  const { totalPendienteNIO, totalOriginalNIO, pendingCount, overdueCount, groupedParties } =
+    useMemo(() => {
+      const groupsMap = new Map<string, Array<Receivable | Payable>>();
+      let totPend = 0;
+      let totOrig = 0;
+      let pendCnt = 0;
+      let overCnt = 0;
+
+      for (const item of items) {
+        const party = (
+          (isCxC ? (item as Receivable).cliente : (item as Payable).proveedor) || 'Sin nombre'
+        ).trim();
+        const pend = round2(item.saldoPendienteNIO);
+        totPend = round2(totPend + pend);
+        totOrig = round2(totOrig + round2(item.montoOriginalNIO));
+        if (item.estado !== 'Pagada' && pend > 0) pendCnt += 1;
+        const overdue = isCxC
+          ? isReceivableOverdue(item as Receivable)
+          : isPayableOverdue(item as Payable);
+        if (overdue) overCnt += 1;
+
+        const list = groupsMap.get(party) || [];
+        list.push(item);
+        groupsMap.set(party, list);
+      }
+
+      const groups = Array.from(groupsMap.entries()).map(([party, list]) => {
+        const sortedItems = list.slice().sort((a, b) => {
+          const aPaid = a.estado === 'Pagada' || round2(a.saldoPendienteNIO) <= 0 ? 1 : 0;
+          const bPaid = b.estado === 'Pagada' || round2(b.saldoPendienteNIO) <= 0 ? 1 : 0;
+          if (aPaid !== bPaid) return aPaid - bPaid;
+          return (a.fechaVencimiento || a.fechaEmision).localeCompare(
+            b.fechaVencimiento || b.fechaEmision
+          );
+        });
+        const subtotalOriginalNIO = round2(
+          sortedItems.reduce((acc, i) => acc + round2(i.montoOriginalNIO), 0)
+        );
+        const subtotalPendienteNIO = round2(
+          sortedItems.reduce((acc, i) => acc + round2(i.saldoPendienteNIO), 0)
+        );
+        const groupPendingCount = sortedItems.filter(
+          (i) => i.estado !== 'Pagada' && round2(i.saldoPendienteNIO) > 0
+        ).length;
+        const groupPaidCount = sortedItems.length - groupPendingCount;
+
+        return {
+          party,
+          items: sortedItems,
+          subtotalOriginalNIO,
+          subtotalPendienteNIO,
+          pendingCount: groupPendingCount,
+          paidCount: groupPaidCount,
+        };
+      });
+
+      groups.sort((a, b) => {
+        const aHasDebt = a.subtotalPendienteNIO > 0 ? 0 : 1;
+        const bHasDebt = b.subtotalPendienteNIO > 0 ? 0 : 1;
+        if (aHasDebt !== bHasDebt) return aHasDebt - bHasDebt;
+        return a.party.localeCompare(b.party, 'es', { sensitivity: 'base' });
+      });
+
+      return {
+        totalPendienteNIO: totPend,
+        totalOriginalNIO: totOrig,
+        pendingCount: pendCnt,
+        overdueCount: overCnt,
+        groupedParties: groups,
+      };
+    }, [items, isCxC]);
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -244,6 +316,51 @@ export const ReceivablesPayablesModule: React.FC<Props> = ({ mode, state, applyA
         </button>
       </div>
 
+      {/* Summary KPIs */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div className="rounded-xl border border-slate-200 bg-white p-4">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+            {isCxC ? 'Total Cuentas por Cobrar' : 'Total Cuentas por Pagar'}
+          </p>
+          <p
+            className={`mt-1 text-xl font-bold ${
+              isCxC ? 'text-[#1E3A8A]' : 'text-rose-700'
+            }`}
+          >
+            {formatMoney(totalPendienteNIO, cur, rate)}
+          </p>
+          <p className="mt-0.5 text-[11px] text-slate-500">
+            Equiv: {formatMoney(totalPendienteNIO, cur === 'NIO' ? 'USD' : 'NIO', rate)} · Original:{' '}
+            {formatMoney(totalOriginalNIO, cur, rate)}
+          </p>
+        </div>
+        <div className="rounded-xl border border-slate-200 bg-white p-4">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+            Documentos Pendientes
+          </p>
+          <p className="mt-1 text-xl font-bold text-slate-900">{pendingCount}</p>
+          <p className="mt-0.5 text-[11px] text-slate-500">
+            {overdueCount > 0 ? (
+              <span className="font-semibold text-rose-600">{overdueCount} vencidas</span>
+            ) : (
+              'Sin documentos vencidos'
+            )}{' '}
+            · {items.length} registros totales
+          </p>
+        </div>
+        <div className="rounded-xl border border-slate-200 bg-white p-4">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+            {isCxC ? 'Clientes con Saldo' : 'Proveedores con Saldo'}
+          </p>
+          <p className="mt-1 text-xl font-bold text-slate-900">
+            {groupedParties.filter((g) => g.subtotalPendienteNIO > 0).length}
+          </p>
+          <p className="mt-0.5 text-[11px] text-slate-500">
+            De {groupedParties.length} {isCxC ? 'clientes' : 'proveedores'} en historial
+          </p>
+        </div>
+      </div>
+
       <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
@@ -259,7 +376,45 @@ export const ReceivablesPayablesModule: React.FC<Props> = ({ mode, state, applyA
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {items.map((item) => {
+              {groupedParties.map((group) => (
+                <React.Fragment key={group.party}>
+                  <tr className="bg-slate-100/80 border-t border-slate-200">
+                    <td colSpan={3} className="py-2 px-4 font-semibold text-slate-900">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span>{group.party}</span>
+                        <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-medium text-slate-600 border border-slate-200">
+                          {group.pendingCount} pendiente{group.pendingCount === 1 ? '' : 's'}
+                          {group.paidCount > 0 ? ` · ${group.paidCount} pagada${group.paidCount === 1 ? '' : 's'}` : ''}
+                        </span>
+                      </div>
+                    </td>
+                    <td className="py-2 px-4 text-right text-[11px] font-medium text-slate-600">
+                      Subt: {formatMoney(group.subtotalOriginalNIO, cur, rate)}
+                    </td>
+                    <td
+                      className={`py-2 px-4 text-right font-bold ${
+                        group.subtotalPendienteNIO > 0
+                          ? isCxC
+                            ? 'text-[#1E3A8A]'
+                            : 'text-rose-700'
+                          : 'text-emerald-700'
+                      }`}
+                    >
+                      {formatMoney(group.subtotalPendienteNIO, cur, rate)}
+                    </td>
+                    <td colSpan={2} className="py-2 px-4">
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                          group.subtotalPendienteNIO > 0
+                            ? 'bg-amber-50 text-amber-700'
+                            : 'bg-emerald-50 text-emerald-700'
+                        }`}
+                      >
+                        {group.subtotalPendienteNIO > 0 ? 'Con saldo' : 'Saldado'}
+                      </span>
+                    </td>
+                  </tr>
+                  {group.items.map((item) => {
                 const overdue = isCxC
                   ? isReceivableOverdue(item as Receivable)
                   : isPayableOverdue(item as Payable);
@@ -374,6 +529,8 @@ export const ReceivablesPayablesModule: React.FC<Props> = ({ mode, state, applyA
                   </tr>
                 );
               })}
+                </React.Fragment>
+              ))}
             </tbody>
           </table>
         </div>
