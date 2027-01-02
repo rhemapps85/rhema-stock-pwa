@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   ArrowLeftRight,
+  ClipboardList,
   Edit2,
   Eye,
   FolderTree,
@@ -13,6 +14,7 @@ import {
   Table2,
   Trash2,
 } from 'lucide-react';
+import { AvailableStockModal } from '../components/AvailableStockModal';
 import { Modal } from '../components/ui/Modal';
 import { SearchableSelect } from '../components/ui/SearchableSelect';
 import { ensureBusinessLines, getBusinessLineNamesForCategoryIds } from '../store/accounting';
@@ -54,6 +56,7 @@ export const InventoryModule: React.FC<Props> = ({ state, applyAction }) => {
   const [catFilter, setCatFilter] = useState<string>('ALL');
   const [stockFilter, setStockFilter] = useState<'ALL' | StockStatus>('ALL');
   const [groupedView, setGroupedView] = useState(false);
+  const [availableModalOpen, setAvailableModalOpen] = useState(false);
   const [kardexProdFilter, setKardexProdFilter] = useState<string>('ALL');
   const [kardexTypeFilter, setKardexTypeFilter] = useState<string>('ALL');
   const [kardexSearch, setKardexSearch] = useState<string>('');
@@ -521,6 +524,14 @@ export const InventoryModule: React.FC<Props> = ({ state, applyAction }) => {
             >
               <SlidersHorizontal className="h-3.5 w-3.5" />
               {groupedView ? 'Vista agrupada' : 'Agrupar por categoría'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setAvailableModalOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 transition-colors"
+              title="Ver reporte de productos disponibles en stock según la categoría seleccionada"
+            >
+              <ClipboardList className="h-3.5 w-3.5" /> Disponibles
             </button>
           </div>
 
@@ -1732,6 +1743,13 @@ export const InventoryModule: React.FC<Props> = ({ state, applyAction }) => {
           );
         })()}
       </Modal>
+
+      <AvailableStockModal
+        open={availableModalOpen}
+        onClose={() => setAvailableModalOpen(false)}
+        state={state}
+        initialCategoryId={catFilter}
+      />
     </div>
   );
 };

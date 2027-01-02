@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, Minus, Plus, Search, ShoppingCart, Trash2, Truck, X } from 'lucide-react';
+import { CheckCircle2, ClipboardList, Minus, Plus, Search, ShoppingCart, Trash2, Truck, X } from 'lucide-react';
+import { AvailableStockModal } from '../components/AvailableStockModal';
 import { SaleTicketModal } from '../components/SaleTicketModal';
 import { Modal } from '../components/ui/Modal';
 import { SearchableSelect } from '../components/ui/SearchableSelect';
@@ -39,6 +40,7 @@ export const SalesPosModule: React.FC<Props> = ({
     stockMinimoDefault: 5,
     permitirVentaSinStock: false,
   });
+  const [availableModalOpen, setAvailableModalOpen] = useState(false);
   const [catTab, setCatTab] = useState<string>('ALL');
   const [search, setSearch] = useState('');
   const [cart, setCart] = useState<CartLine[]>([]);
@@ -276,6 +278,14 @@ export const SalesPosModule: React.FC<Props> = ({
                 className="inline-flex items-center gap-1 rounded-full border border-dashed border-[#1E3A8A]/40 bg-blue-50/50 px-3 py-1 text-[11px] font-semibold text-[#1E3A8A] hover:bg-blue-100/70 transition-colors"
               >
                 <Plus className="h-3 w-3" /> Nueva cat.
+              </button>
+              <button
+                type="button"
+                onClick={() => setAvailableModalOpen(true)}
+                className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100 transition-colors"
+                title="Ver reporte de productos disponibles en stock según la categoría seleccionada"
+              >
+                <ClipboardList className="h-3 w-3" /> Disponibles
               </button>
             </div>
           </div>
@@ -836,6 +846,13 @@ export const SalesPosModule: React.FC<Props> = ({
         businessName={state.config.nombreNegocio}
         accounts={state.accounts}
         onClose={() => setTicketSale(null)}
+      />
+
+      <AvailableStockModal
+        open={availableModalOpen}
+        onClose={() => setAvailableModalOpen(false)}
+        state={state}
+        initialCategoryId={catTab}
       />
     </div>
   );
