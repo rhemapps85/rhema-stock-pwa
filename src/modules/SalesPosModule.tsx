@@ -131,6 +131,44 @@ export const SalesPosModule: React.FC<Props> = ({
     }
   };
 
+  const playPosWarning = () => {
+    if (posMuted) return;
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        navigator.vibrate([40, 40, 40]);
+      }
+    } catch {
+      // ignore vibration errors
+    }
+    try {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return;
+      if (!audioCtxRef.current) {
+        audioCtxRef.current = new AudioCtx();
+      }
+      const ctx = audioCtxRef.current;
+      if (ctx.state === 'suspended') {
+        void ctx.resume();
+      }
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(320, now);
+      osc.frequency.exponentialRampToValueAtTime(210, now + 0.14);
+      gain.gain.setValueAtTime(0.11, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.17);
+    } catch {
+      // ignore audio errors
+    }
+  };
+
   const { monedaBaseReportes: cur, tasaCambio: rate } = state.config;
   const selectedAccount = state.accounts.find((a) => a.id === cuentaId);
   const usesDifferentCurrency =
@@ -138,6 +176,25 @@ export const SalesPosModule: React.FC<Props> = ({
   const effectiveRate = tasaCambio > 0 ? tasaCambio : rate;
   const catMap = useMemo(() => new Map(state.categories.map((c) => [c.id, c])), [state.categories]);
   const cartQtyMap = useMemo(() => new Map(cart.map((c) => [c.productoId, c.cantidad])), [cart]);
+  const productMap = useMemo(
+    () => new Map(state.products.map((p) => [p.id, p])),
+    [state.products]
+  );
+  const editingSaleQtyMap = useMemo(() => {
+    const m = new Map<string, number>();
+    if (editingSale) {
+      for (const l of editingSale.lineas) {
+        m.set(l.productoId, (m.get(l.productoId) || 0) + l.cantidad);
+      }
+    }
+    return m;
+  }, [editingSale]);
+
+  const getMaxQtyForProduct = (p: (typeof state.products)[number]): number => {
+    const cat = catMap.get(p.categoriaId);
+    if (cat?.permitirVentaSinStock || allowNegativeOverride) return Infinity;
+    return Math.max(0, getAvailableStock(p) + (editingSaleQtyMap.get(p.id) || 0));
+  };
 
   const clientOptions = useMemo(() => {
     const sorted = (state.contacts || [])
@@ -168,10 +225,17 @@ export const SalesPosModule: React.FC<Props> = ({
   }, [state.products, catMap, catTab, search]);
 
   const addToCart = (p: (typeof state.products)[number]) => {
+    const currentQty = cartQtyMap.get(p.id) || 0;
+    const maxQty = getMaxQtyForProduct(p);
+    if (currentQty >= maxQty) {
+      playPosWarning();
+      return;
+    }
     playPosFeedback();
     setCart((prev) => {
       const existing = prev.find((i) => i.productoId === p.id);
       if (existing) {
+        if (existing.cantidad >= maxQty) return prev;
         return prev.map((i) =>
           i.productoId === p.id ? { ...i, cantidad: i.cantidad + 1 } : i
         );
@@ -189,6 +253,14 @@ export const SalesPosModule: React.FC<Props> = ({
   };
 
   const updateQty = (productoId: string, delta: number) => {
+    if (delta > 0) {
+      const prod = productMap.get(productoId);
+      const currentQty = cartQtyMap.get(productoId) || 0;
+      if (prod && currentQty >= getMaxQtyForProduct(prod)) {
+        playPosWarning();
+        return;
+      }
+    }
     setCart((prev) =>
       prev
         .map((i) => (i.productoId === productoId ? { ...i, cantidad: i.cantidad + delta } : i))
@@ -397,15 +469,19 @@ export const SalesPosModule: React.FC<Props> = ({
               const avail = getAvailableStock(p);
               const blocked = avail <= 0 && !cat?.permitirVentaSinStock;
               const inCartQty = cartQtyMap.get(p.id) || 0;
+              const maxQty = getMaxQtyForProduct(p);
+              const atMax = Number.isFinite(maxQty) && inCartQty >= maxQty;
               return (
                 <button
                   key={p.id}
                   type="button"
                   onClick={() => addToCart(p)}
-                  className={`flex flex-col justify-between rounded-xl border p-3.5 text-left transition-all hover:border-[#1E3A8A] hover:shadow-sm active:scale-[0.98] ${
-                    inCartQty > 0
-                      ? 'border-[#1E3A8A] bg-blue-50/30 ring-1 ring-[#1E3A8A]/20'
-                      : 'border-slate-200 bg-white'
+                  className={`flex flex-col justify-between rounded-xl border p-3.5 text-left transition-all hover:shadow-sm active:scale-[0.98] ${
+                    atMax
+                      ? 'border-amber-400 bg-amber-50/40 ring-1 ring-amber-300/60'
+                      : inCartQty > 0
+                        ? 'border-[#1E3A8A] bg-blue-50/30 ring-1 ring-[#1E3A8A]/20 hover:border-[#1E3A8A]'
+                        : 'border-slate-200 bg-white hover:border-[#1E3A8A]'
                   }`}
                 >
                   <div>
@@ -442,13 +518,23 @@ export const SalesPosModule: React.FC<Props> = ({
                     </span>
                     <div className="flex items-center gap-1.5">
                       {inCartQty > 0 && (
-                        <span className="inline-flex items-center rounded-md bg-[#1E3A8A] px-2 py-0.5 text-[10px] font-bold text-white">
+                        <span
+                          className={`inline-flex items-center rounded-md px-2 py-0.5 text-[10px] font-bold text-white ${
+                            atMax ? 'bg-amber-600' : 'bg-[#1E3A8A]'
+                          }`}
+                        >
                           ×{inCartQty}
                         </span>
                       )}
-                      <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-700">
-                        <Plus className="h-3 w-3" /> Agregar
-                      </span>
+                      {atMax ? (
+                        <span className="inline-flex items-center rounded-md bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                          Tope máx.
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-700">
+                          <Plus className="h-3 w-3" /> Agregar
+                        </span>
+                      )}
                     </div>
                   </div>
                 </button>
@@ -515,7 +601,28 @@ export const SalesPosModule: React.FC<Props> = ({
                       <button
                         type="button"
                         onClick={() => updateQty(item.productoId, 1)}
-                        className="rounded border border-slate-200 bg-white p-1 hover:bg-slate-100"
+                        title={
+                          (() => {
+                            const prod = productMap.get(item.productoId);
+                            const atLimit = prod
+                              ? Number.isFinite(getMaxQtyForProduct(prod)) &&
+                                item.cantidad >= getMaxQtyForProduct(prod)
+                              : false;
+                            return atLimit ? 'Disponibilidad máxima alcanzada' : 'Sumar 1';
+                          })()
+                        }
+                        className={`rounded border p-1 ${
+                          (() => {
+                            const prod = productMap.get(item.productoId);
+                            const atLimit = prod
+                              ? Number.isFinite(getMaxQtyForProduct(prod)) &&
+                                item.cantidad >= getMaxQtyForProduct(prod)
+                              : false;
+                            return atLimit
+                              ? 'border-amber-300 bg-amber-50 text-amber-700'
+                              : 'border-slate-200 bg-white hover:bg-slate-100';
+                          })()
+                        }`}
                       >
                         <Plus className="h-3 w-3" />
                       </button>
