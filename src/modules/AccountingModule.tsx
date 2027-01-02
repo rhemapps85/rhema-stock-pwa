@@ -648,7 +648,7 @@ export const AccountingModule: React.FC<Props> = ({ state, applyAction }) => {
       {subTab === 'mayor' && (
         <div className="space-y-4">
           <div className="rounded-xl border border-slate-200 bg-white p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
-            <div className="flex items-center gap-2 min-w-[280px] flex-1">
+            <div className="flex items-center gap-2 min-w-0 sm:min-w-[280px] flex-1">
               <label className="font-semibold text-slate-700 whitespace-nowrap">Cuenta:</label>
               <select
                 value={selectedAccountId}
@@ -971,7 +971,7 @@ export const AccountingModule: React.FC<Props> = ({ state, applyAction }) => {
                   <div className="text-[11px] font-semibold text-sky-900">
                     Saldos propios de la línea · {selectedBusinessLine.nombre}
                   </div>
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     <div className="rounded-md bg-white/80 border border-sky-100 px-2.5 py-1.5">
                       <div className="text-[10px] text-slate-500">Inventario ({selectedBusinessLine.nombre})</div>
                       <div className="font-mono font-bold text-slate-900">
@@ -1167,7 +1167,7 @@ export const AccountingModule: React.FC<Props> = ({ state, applyAction }) => {
               </button>
             </div>
             {manualLines.map((line, idx) => (
-              <div key={idx} className="grid grid-cols-12 gap-2 items-center">
+              <div key={idx} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
                 <select
                   value={line.cuentaContableId}
                   onChange={(e) =>

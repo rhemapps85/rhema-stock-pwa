@@ -1053,9 +1053,9 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
           )}
           {flowForm.tipo === 'EGRESO' && (
             <div>
-              <div className="flex items-center justify-between gap-2 mb-1">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
                 <label className="font-medium text-slate-700">Proveedor (opcional)</label>
-                <div className="w-56">
+                <div className="w-full sm:w-56">
                   <SearchableSelect
                     value=""
                     onChange={(val) => {
@@ -1094,7 +1094,7 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
               className="w-full rounded-lg border border-slate-200 px-3 py-2"
             />
           </div>
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label className="block font-medium text-slate-700 mb-1">Cuenta</label>
               <select

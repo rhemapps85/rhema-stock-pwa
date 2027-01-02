@@ -767,7 +767,7 @@ export const SalesPosModule: React.FC<Props> = ({
           }}
           className="space-y-3 text-xs"
         >
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="col-span-2">
               <label className="block font-medium text-slate-700 mb-1">Nombre *</label>
               <input

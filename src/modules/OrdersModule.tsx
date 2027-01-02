@@ -336,9 +336,9 @@ export const OrdersModule: React.FC<Props> = ({ state, applyAction }) => {
         <form onSubmit={handleCreateOrder} className="space-y-4 text-xs">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div className="sm:col-span-2">
-              <div className="flex items-center justify-between gap-2 mb-1">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
                 <label className="font-medium text-slate-700">Cliente *</label>
-                <div className="w-56">
+                <div className="w-full sm:w-56">
                   <SearchableSelect
                     value=""
                     onChange={(val) => {
@@ -386,7 +386,7 @@ export const OrdersModule: React.FC<Props> = ({ state, applyAction }) => {
                 className="w-full rounded-lg border border-slate-200 px-3 py-2"
               />
             </div>
-            <label className="flex items-center gap-2 pt-5 text-slate-700">
+            <label className="flex items-center gap-2 pt-1 sm:pt-5 text-slate-700">
               <input
                 type="checkbox"
                 checked={reservarStock}
@@ -396,8 +396,8 @@ export const OrdersModule: React.FC<Props> = ({ state, applyAction }) => {
             </label>
           </div>
 
-          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2">
-            <div className="flex gap-2">
+          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2.5">
+            <div className="flex flex-col sm:flex-row gap-2">
               <SearchableSelect
                 value={selectedProdId}
                 onChange={(val) => setSelectedProdId(val)}
@@ -405,38 +405,107 @@ export const OrdersModule: React.FC<Props> = ({ state, applyAction }) => {
                 placeholder="Buscar y seleccionar producto..."
                 searchPlaceholder="Buscar por nombre o SKU..."
                 emptyText="No se encontraron productos"
-                className="flex-1"
+                className="w-full sm:flex-1 sm:min-w-0"
               />
-              <input
-                type="number"
-                min="1"
-                value={qty}
-                onChange={(e) => setQty(Number(e.target.value))}
-                className="w-20 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"
-              />
-              <button
-                type="button"
-                onClick={addLine}
-                className="rounded-lg bg-[#0F172A] px-3 py-1.5 font-semibold text-white"
-              >
-                +
-              </button>
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  min="1"
+                  value={qty}
+                  onChange={(e) => setQty(Math.max(1, Number(e.target.value) || 1))}
+                  className="flex-1 sm:w-20 sm:flex-none rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-center"
+                  aria-label="Cantidad"
+                />
+                <button
+                  type="button"
+                  onClick={addLine}
+                  className="inline-flex items-center justify-center gap-1 rounded-lg bg-[#0F172A] px-3.5 py-2 font-semibold text-white whitespace-nowrap"
+                >
+                  <Plus className="h-3.5 w-3.5" /> Agregar
+                </button>
+              </div>
             </div>
             {lines.map((l, idx) => (
               <div
                 key={`${l.productoId}-${idx}`}
-                className="flex items-center justify-between rounded bg-white px-3 py-1.5 border border-slate-200"
+                className="rounded-lg bg-white p-2.5 border border-slate-200 space-y-2"
               >
-                <span>
-                  {l.cantidad}x {l.nombre}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setLines((prev) => prev.filter((_, i) => i !== idx))}
-                  className="text-rose-500"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
+                <div className="flex items-start justify-between gap-2">
+                  <span className="font-medium text-slate-900 leading-snug">{l.nombre}</span>
+                  <button
+                    type="button"
+                    onClick={() => setLines((prev) => prev.filter((_, i) => i !== idx))}
+                    className="shrink-0 rounded p-1 text-rose-500 hover:bg-rose-50"
+                    title="Quitar ítem"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setLines((prev) =>
+                          prev.map((item, i) =>
+                            i === idx ? { ...item, cantidad: Math.max(1, item.cantidad - 1) } : item
+                          )
+                        )
+                      }
+                      className="h-7 w-7 rounded border border-slate-200 bg-slate-50 font-bold text-slate-700 hover:bg-slate-100"
+                    >
+                      -
+                    </button>
+                    <input
+                      type="number"
+                      min="1"
+                      value={l.cantidad}
+                      onChange={(e) => {
+                        const val = Math.max(1, Number(e.target.value) || 1);
+                        setLines((prev) =>
+                          prev.map((item, i) => (i === idx ? { ...item, cantidad: val } : item))
+                        );
+                      }}
+                      className="h-7 w-14 rounded border border-slate-200 px-1.5 text-center font-mono"
+                      aria-label="Cantidad de línea"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setLines((prev) =>
+                          prev.map((item, i) =>
+                            i === idx ? { ...item, cantidad: item.cantidad + 1 } : item
+                          )
+                        )
+                      }
+                      className="h-7 w-7 rounded border border-slate-200 bg-slate-50 font-bold text-slate-700 hover:bg-slate-100"
+                    >
+                      +
+                    </button>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <label className="text-[11px] text-slate-500">Precio:</label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={l.precioUnitarioNIO}
+                      onChange={(e) => {
+                        const val = Math.max(0, Number(e.target.value) || 0);
+                        setLines((prev) =>
+                          prev.map((item, i) =>
+                            i === idx ? { ...item, precioUnitarioNIO: val } : item
+                          )
+                        );
+                      }}
+                      className="h-7 w-20 rounded border border-slate-200 px-2 text-right font-mono"
+                      aria-label="Precio unitario"
+                    />
+                    <span className="font-mono font-semibold text-slate-800">
+                      {formatMoney(round2(l.cantidad * l.precioUnitarioNIO), cur, rate)}
+                    </span>
+                  </div>
+                </div>
               </div>
             ))}
           </div>
