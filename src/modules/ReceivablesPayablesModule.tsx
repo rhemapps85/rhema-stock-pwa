@@ -348,7 +348,7 @@ export const ReceivablesPayablesModule: React.FC<Props> = ({ mode, state, applyA
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="sticky top-[57px] sm:top-[61px] z-20 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white/95 backdrop-blur px-4 py-2.5 shadow-sm">
         <div>
           <h2 className="text-base font-semibold text-slate-900">
             {isCxC ? 'Cuentas por Cobrar (Clientes)' : 'Cuentas por Pagar (Proveedores)'}

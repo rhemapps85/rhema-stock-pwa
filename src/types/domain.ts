@@ -311,6 +311,7 @@ export interface CashFlowEntry {
   categoriaId?: string;
   distribucionLineas?: CashFlowLineSplit[];
   proveedor?: string;
+  soporteUrl?: string;
   usuario: string;
 }
 

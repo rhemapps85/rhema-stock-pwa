@@ -426,6 +426,10 @@ export function App() {
             <SalesHistoryModule
               state={state}
               applyAction={applyAction}
+              onNewSale={() => {
+                setSaleToEdit(null);
+                setActiveTab('pos');
+              }}
               onEditSale={(s) => {
                 setSaleToEdit(s);
                 setActiveTab('pos');

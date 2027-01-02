@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowLeftRight, Edit2, Eye, Landmark, Lock, Plus, Trash2, Unlock } from 'lucide-react';
+import { ArrowLeftRight, Edit2, Eye, ImagePlus, Landmark, Lock, Plus, Trash2, Unlock } from 'lucide-react';
 import { Modal } from '../components/ui/Modal';
 import { SearchableSelect } from '../components/ui/SearchableSelect';
 import {
@@ -35,6 +35,7 @@ import {
   type Sale,
 } from '../types/domain';
 import { formatDateTimeNI, formatMoney, round2 } from '../utils/formatters';
+import { compressImageFile } from '../utils/imageUtils';
 
 interface Props {
   state: AppState;
@@ -73,8 +74,10 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
     recurrencia: 'Ninguna' as 'Ninguna' | 'Semanal' | 'Quincenal' | 'Mensual',
     categoriaId: '',
     proveedor: '',
+    soporteUrl: '',
   });
   const [flowSplits, setFlowSplits] = useState<CashFlowLineSplit[]>([]);
+  const [zoomSoporteOpen, setZoomSoporteOpen] = useState(false);
   const [newSupplierOpen, setNewSupplierOpen] = useState(false);
   const [newSupplierForm, setNewSupplierForm] = useState({
     nombre: '',
@@ -184,6 +187,7 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
       recurrencia: 'Ninguna',
       categoriaId: '',
       proveedor: '',
+      soporteUrl: '',
     });
     setFlowSplits([]);
     setFlowModalOpen(true);
@@ -207,6 +211,7 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
       recurrencia: entry.recurrencia || 'Ninguna',
       categoriaId: hasSplits ? '__SPLIT__' : entry.categoriaId || '',
       proveedor: entry.proveedor || '',
+      soporteUrl: entry.soporteUrl || '',
     });
     setFlowSplits(
       hasSplits
@@ -235,6 +240,7 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
             ...flowForm,
             rubro: effectiveRubro,
             proveedor: flowForm.tipo === 'EGRESO' ? flowForm.proveedor.trim() || undefined : undefined,
+            soporteUrl: flowForm.soporteUrl || undefined,
             categoriaId: isSplit ? undefined : flowForm.categoriaId || undefined,
             distribucionLineas: isSplit ? flowSplits : undefined,
           }),
@@ -255,6 +261,7 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
           ...flowForm,
           rubro: effectiveRubro,
           proveedor: flowForm.tipo === 'EGRESO' ? flowForm.proveedor.trim() || undefined : undefined,
+          soporteUrl: flowForm.soporteUrl || undefined,
           categoriaId: isSplit ? undefined : flowForm.categoriaId || undefined,
           distribucionLineas: isSplit ? flowSplits : undefined,
         }),
@@ -269,6 +276,7 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
         comprobante: '',
         categoriaId: '',
         proveedor: '',
+        soporteUrl: '',
       }));
       setFlowSplits([]);
     }
@@ -301,23 +309,46 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
 
   return (
     <div className="space-y-6">
-      {/* Accounts Section Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      {/* Sticky Top Action Bar */}
+      <div className="sticky top-[57px] sm:top-[61px] z-20 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white/95 backdrop-blur px-4 py-2.5 shadow-sm">
         <div>
           <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
-            <Landmark className="h-4 w-4 text-[#1E3A8A]" /> Cuentas de Caja, Bancos y Billeteras
+            <Landmark className="h-4 w-4 text-[#1E3A8A]" /> Caja, Bancos y Transacciones
           </h2>
-          <p className="text-xs text-slate-500">
-            Administra múltiples cajas y cuentas bancarias en C$ o $
+          <p className="text-[11px] text-slate-500">
+            Administra cuentas y registra gastos, ingresos o transferencias
           </p>
         </div>
-        <button
-          type="button"
-          onClick={openNewAccount}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-[#1E3A8A] hover:bg-slate-50"
-        >
-          <Plus className="h-3.5 w-3.5" /> Nueva Cuenta / Banco
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={openNewAccount}
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-[#1E3A8A] hover:bg-slate-50"
+          >
+            <Plus className="h-3.5 w-3.5" /> Nueva Cuenta
+          </button>
+          <button
+            type="button"
+            onClick={() => setTransferModalOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+          >
+            <ArrowLeftRight className="h-3.5 w-3.5" /> Transferencia
+          </button>
+          <button
+            type="button"
+            onClick={() => setCloseModalOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+          >
+            <Lock className="h-3.5 w-3.5" /> Cierre Mensual
+          </button>
+          <button
+            type="button"
+            onClick={openNewFlow}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E3A8A] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#0F172A]"
+          >
+            <Plus className="h-4 w-4" /> Nueva Transacción
+          </button>
+        </div>
       </div>
 
       {/* Accounts Grouped by Type with Subtotals */}
@@ -457,7 +488,7 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
         })()}
       </div>
 
-      {/* Actions Header */}
+      {/* Ledger Filter */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <select
@@ -472,30 +503,6 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
             <option value="GASTO_OPERATIVO">Gastos Operativos</option>
             <option value="TRANSFERENCIA_INTERNA">Transferencias Internas</option>
           </select>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setTransferModalOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
-          >
-            <ArrowLeftRight className="h-3.5 w-3.5" /> Transferencia Bimoneda
-          </button>
-          <button
-            type="button"
-            onClick={() => setCloseModalOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
-          >
-            <Lock className="h-3.5 w-3.5" /> Cierre Mensual
-          </button>
-          <button
-            type="button"
-            onClick={openNewFlow}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E3A8A] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#0F172A]"
-          >
-            <Plus className="h-4 w-4" /> Registrar Gasto / Ingreso
-          </button>
         </div>
       </div>
 
@@ -556,7 +563,19 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
                         </span>
                       )}
                     </td>
-                    <td className="py-2.5 px-4 text-slate-500">{c.comprobante || '—'}</td>
+                    <td className="py-2.5 px-4 text-slate-500">
+                      <div className="flex items-center gap-1.5">
+                        <span>{c.comprobante || '—'}</span>
+                        {c.soporteUrl && (
+                          <span
+                            className="inline-flex items-center rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700"
+                            title="Tiene fotografía de soporte adjunta"
+                          >
+                            <ImagePlus className="h-3 w-3" />
+                          </span>
+                        )}
+                      </div>
+                    </td>
                     <td
                       className={`py-2.5 px-4 text-right font-semibold ${
                         c.tipo === 'INGRESO'
@@ -1154,6 +1173,62 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
               </select>
             </div>
           </div>
+
+          {/* Soporte / Comprobante adjunto */}
+          <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+            <label className="block font-medium text-slate-700 mb-2">
+              Fotografía del soporte / comprobante (opcional)
+            </label>
+            <div className="flex flex-wrap items-center gap-3">
+              {flowForm.soporteUrl ? (
+                <img
+                  src={flowForm.soporteUrl}
+                  alt="Soporte de transacción"
+                  className="h-16 w-16 rounded-lg border border-slate-200 object-cover bg-white"
+                />
+              ) : (
+                <div className="flex h-16 w-16 items-center justify-center rounded-lg border border-dashed border-slate-300 bg-white text-slate-400">
+                  <ImagePlus className="h-5 w-5" />
+                </div>
+              )}
+              <div className="flex-1 min-w-[180px] space-y-1.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="cursor-pointer inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-100">
+                    <ImagePlus className="h-3.5 w-3.5 text-[#1E3A8A]" />
+                    Subir / Tomar foto
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        try {
+                          const dataUrl = await compressImageFile(file, 720, 0.72);
+                          setFlowForm((f) => ({ ...f, soporteUrl: dataUrl }));
+                        } catch {
+                          // ignore invalid image
+                        }
+                      }}
+                    />
+                  </label>
+                  {flowForm.soporteUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setFlowForm((f) => ({ ...f, soporteUrl: '' }))}
+                      className="rounded-lg border border-rose-200 bg-white px-2.5 py-1.5 text-rose-600 hover:bg-rose-50"
+                    >
+                      Quitar
+                    </button>
+                  )}
+                </div>
+                <p className="text-[10px] text-slate-400">
+                  Se comprime automáticamente para guardarse en la nube y consultarse luego.
+                </p>
+              </div>
+            </div>
+          </div>
+
           <div className="flex justify-end gap-2 pt-2">
             <button
               type="button"
@@ -1773,6 +1848,34 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
                 </div>
               )}
 
+              {viewingEntry.soporteUrl && (
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-slate-800">
+                      Fotografía del soporte / comprobante
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setZoomSoporteOpen(true)}
+                      className="text-[11px] font-semibold text-[#1E3A8A] hover:underline"
+                    >
+                      Ampliar imagen
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setZoomSoporteOpen(true)}
+                    className="block w-full overflow-hidden rounded-lg border border-slate-200 bg-white"
+                  >
+                    <img
+                      src={viewingEntry.soporteUrl}
+                      alt={`Soporte ${viewingEntry.id}`}
+                      className="max-h-56 w-full object-contain"
+                    />
+                  </button>
+                </div>
+              )}
+
               {/* Acciones */}
               <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100">
                 <button
@@ -1802,6 +1905,33 @@ export const CashFlowModule: React.FC<Props> = ({ state, applyAction, onEditSale
             </div>
           );
         })()}
+      </Modal>
+
+      {/* Support Image Zoom Modal */}
+      <Modal
+        open={Boolean(zoomSoporteOpen && viewingEntry?.soporteUrl)}
+        onClose={() => setZoomSoporteOpen(false)}
+        title={viewingEntry ? `Soporte ${viewingEntry.id}` : 'Soporte de Transacción'}
+        maxWidth="max-w-3xl"
+      >
+        {viewingEntry?.soporteUrl && (
+          <div className="space-y-3">
+            <img
+              src={viewingEntry.soporteUrl}
+              alt={`Soporte ampliado ${viewingEntry.id}`}
+              className="max-h-[75vh] w-full rounded-lg border border-slate-200 object-contain bg-slate-50"
+            />
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setZoomSoporteOpen(false)}
+                className="rounded-lg bg-[#0F172A] px-4 py-2 text-xs font-semibold text-white"
+              >
+                Cerrar
+              </button>
+            </div>
+          </div>
+        )}
       </Modal>
 
       {/* Quick Create Supplier Modal */}

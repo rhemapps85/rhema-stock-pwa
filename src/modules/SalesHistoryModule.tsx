@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Edit2, Eye, History, Printer, Search, Trash2 } from 'lucide-react';
+import { Edit2, Eye, History, Plus, Printer, Search, Trash2 } from 'lucide-react';
 import { SaleTicketModal } from '../components/SaleTicketModal';
 import { Modal } from '../components/ui/Modal';
 import { getBusinessLineNamesForCategoryIds } from '../store/accounting';
@@ -12,9 +12,10 @@ interface Props {
   state: AppState;
   applyAction: (fn: (prev: AppState) => ActionResult, msg?: string) => boolean;
   onEditSale: (sale: Sale) => void;
+  onNewSale?: () => void;
 }
 
-export const SalesHistoryModule: React.FC<Props> = ({ state, applyAction, onEditSale }) => {
+export const SalesHistoryModule: React.FC<Props> = ({ state, applyAction, onEditSale, onNewSale }) => {
   const [search, setSearch] = useState('');
   const [metodoFilter, setMetodoFilter] = useState<string>('ALL');
   const [estadoFilter, setEstadoFilter] = useState<string>('ALL');
@@ -48,7 +49,7 @@ export const SalesHistoryModule: React.FC<Props> = ({ state, applyAction, onEdit
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="sticky top-[57px] sm:top-[61px] z-20 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white/95 backdrop-blur px-4 py-2.5 shadow-sm">
         <div>
           <h2 className="text-base font-semibold text-slate-900 flex items-center gap-2">
             <History className="h-4 w-4 text-[#1E3A8A]" /> Historial de Ventas
@@ -57,13 +58,24 @@ export const SalesHistoryModule: React.FC<Props> = ({ state, applyAction, onEdit
             Consulta, busca, edita o anula ventas registradas
           </p>
         </div>
-        <div className="rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs">
-          <span className="text-slate-500">
-            {filteredSales.length} ventas{monthFilter ? ` (${monthFilter})` : ''} · Total:{' '}
-          </span>
-          <span className="font-bold text-[#1E3A8A]">
-            {formatMoney(totalMostradoNIO, cur, rate)}
-          </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs">
+            <span className="text-slate-500">
+              {filteredSales.length} ventas{monthFilter ? ` (${monthFilter})` : ''} · Total:{' '}
+            </span>
+            <span className="font-bold text-[#1E3A8A]">
+              {formatMoney(totalMostradoNIO, cur, rate)}
+            </span>
+          </div>
+          {onNewSale && (
+            <button
+              type="button"
+              onClick={onNewSale}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E3A8A] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#0F172A]"
+            >
+              <Plus className="h-4 w-4" /> Nueva Venta
+            </button>
+          )}
         </div>
       </div>
 
