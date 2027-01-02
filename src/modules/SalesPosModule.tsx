@@ -1,5 +1,17 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, ClipboardList, Minus, Plus, Search, ShoppingCart, Trash2, Truck, X } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  CheckCircle2,
+  ClipboardList,
+  Minus,
+  Plus,
+  Search,
+  ShoppingCart,
+  Trash2,
+  Truck,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
 import { AvailableStockModal } from '../components/AvailableStockModal';
 import { SaleTicketModal } from '../components/SaleTicketModal';
 import { Modal } from '../components/ui/Modal';
@@ -60,6 +72,64 @@ export const SalesPosModule: React.FC<Props> = ({
     return d.toISOString().slice(0, 10);
   });
   const [allowNegativeOverride, setAllowNegativeOverride] = useState(false);
+  const [posMuted, setPosMuted] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('rhema_pos_muted') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const audioCtxRef = useRef<AudioContext | null>(null);
+
+  const togglePosMuted = () => {
+    setPosMuted((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('rhema_pos_muted', next ? '1' : '0');
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
+
+  const playPosFeedback = () => {
+    if (posMuted) return;
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        navigator.vibrate(20);
+      }
+    } catch {
+      // ignore vibration errors
+    }
+    try {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return;
+      if (!audioCtxRef.current) {
+        audioCtxRef.current = new AudioCtx();
+      }
+      const ctx = audioCtxRef.current;
+      if (ctx.state === 'suspended') {
+        void ctx.resume();
+      }
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(880, now);
+      osc.frequency.exponentialRampToValueAtTime(1174.66, now + 0.045);
+      gain.gain.setValueAtTime(0.08, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.08);
+    } catch {
+      // ignore audio errors
+    }
+  };
 
   const { monedaBaseReportes: cur, tasaCambio: rate } = state.config;
   const selectedAccount = state.accounts.find((a) => a.id === cuentaId);
@@ -67,6 +137,7 @@ export const SalesPosModule: React.FC<Props> = ({
     moneda !== 'NIO' || (metodoPago !== 'Crédito' && selectedAccount?.moneda === 'USD');
   const effectiveRate = tasaCambio > 0 ? tasaCambio : rate;
   const catMap = useMemo(() => new Map(state.categories.map((c) => [c.id, c])), [state.categories]);
+  const cartQtyMap = useMemo(() => new Map(cart.map((c) => [c.productoId, c.cantidad])), [cart]);
 
   const clientOptions = useMemo(() => {
     const sorted = (state.contacts || [])
@@ -97,6 +168,7 @@ export const SalesPosModule: React.FC<Props> = ({
   }, [state.products, catMap, catTab, search]);
 
   const addToCart = (p: (typeof state.products)[number]) => {
+    playPosFeedback();
     setCart((prev) => {
       const existing = prev.find((i) => i.productoId === p.id);
       if (existing) {
@@ -226,15 +298,39 @@ export const SalesPosModule: React.FC<Props> = ({
         {/* Left: Product Picker */}
         <div className="space-y-4 lg:col-span-7">
           <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
-            <div className="relative">
-              <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Buscar producto en POS por nombre o SKU..."
-                className="w-full rounded-lg border border-slate-200 pl-9 pr-3 py-2 text-xs focus:border-[#1E3A8A] focus:outline-none"
-              />
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1">
+                <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Buscar producto en POS por nombre o SKU..."
+                  className="w-full rounded-lg border border-slate-200 pl-9 pr-3 py-2 text-xs focus:border-[#1E3A8A] focus:outline-none"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={togglePosMuted}
+                title={
+                  posMuted
+                    ? 'Activar sonido y vibración al agregar'
+                    : 'Silenciar sonido y vibración al agregar'
+                }
+                aria-label={posMuted ? 'Activar sonido' : 'Silenciar sonido'}
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs font-medium transition-colors shrink-0 ${
+                  posMuted
+                    ? 'border-slate-200 bg-slate-50 text-slate-500 hover:bg-slate-100'
+                    : 'border-blue-200 bg-blue-50 text-[#1E3A8A] hover:bg-blue-100'
+                }`}
+              >
+                {posMuted ? (
+                  <VolumeX className="h-4 w-4" />
+                ) : (
+                  <Volume2 className="h-4 w-4" />
+                )}
+                <span className="hidden sm:inline">{posMuted ? 'Silencio' : 'Sonido'}</span>
+              </button>
             </div>
             {/* Category Chips */}
             <div className="flex flex-wrap gap-1.5">
@@ -300,12 +396,17 @@ export const SalesPosModule: React.FC<Props> = ({
               const cat = catMap.get(p.categoriaId);
               const avail = getAvailableStock(p);
               const blocked = avail <= 0 && !cat?.permitirVentaSinStock;
+              const inCartQty = cartQtyMap.get(p.id) || 0;
               return (
                 <button
                   key={p.id}
                   type="button"
                   onClick={() => addToCart(p)}
-                  className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-3.5 text-left transition-all hover:border-[#1E3A8A] hover:shadow-sm active:scale-[0.99]"
+                  className={`flex flex-col justify-between rounded-xl border p-3.5 text-left transition-all hover:border-[#1E3A8A] hover:shadow-sm active:scale-[0.98] ${
+                    inCartQty > 0
+                      ? 'border-[#1E3A8A] bg-blue-50/30 ring-1 ring-[#1E3A8A]/20'
+                      : 'border-slate-200 bg-white'
+                  }`}
                 >
                   <div>
                     <div className="flex items-center justify-between gap-2">
@@ -339,9 +440,16 @@ export const SalesPosModule: React.FC<Props> = ({
                     <span className="text-xs font-bold text-[#1E3A8A]">
                       {formatMoney(p.precioVentaNIO, cur, rate)}
                     </span>
-                    <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-700">
-                      <Plus className="h-3 w-3" /> Agregar
-                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {inCartQty > 0 && (
+                        <span className="inline-flex items-center rounded-md bg-[#1E3A8A] px-2 py-0.5 text-[10px] font-bold text-white">
+                          ×{inCartQty}
+                        </span>
+                      )}
+                      <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-700">
+                        <Plus className="h-3 w-3" /> Agregar
+                      </span>
+                    </div>
                   </div>
                 </button>
               );
