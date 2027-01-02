@@ -24,6 +24,7 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
+import { Modal } from './components/ui/Modal';
 import { AccountingModule } from './modules/AccountingModule';
 import { CashFlowModule } from './modules/CashFlowModule';
 import { ContactsModule } from './modules/ContactsModule';
@@ -38,6 +39,12 @@ import { SalesPosModule } from './modules/SalesPosModule';
 import { SettingsAuditModule } from './modules/SettingsAuditModule';
 import { useAppStore } from './store/useAppStore';
 import type { Purchase, Sale } from './types/domain';
+import {
+  confirmExitApp,
+  initRootBackGuard,
+  pushBackLayer,
+  setExitConfirmVisible,
+} from './utils/backNavigation';
 import {
   applyFontScale,
   FONT_SCALE_OPTIONS,
@@ -98,9 +105,26 @@ export function App() {
   const [saleToEdit, setSaleToEdit] = useState<Sale | null>(null);
   const [purchaseToEdit, setPurchaseToEdit] = useState<Purchase | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [exitConfirmOpen, setExitConfirmOpen] = useState(false);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [fontScale, setFontScale] = useState<FontScale>(() => loadFontScale());
   const [theme, setTheme] = useState<ThemeMode>(() => loadTheme());
+
+  useEffect(() => {
+    return initRootBackGuard(
+      () => setExitConfirmOpen(true),
+      () => setExitConfirmOpen(false)
+    );
+  }, []);
+
+  useEffect(() => {
+    setExitConfirmVisible(exitConfirmOpen);
+  }, [exitConfirmOpen]);
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    return pushBackLayer(() => setMobileMenuOpen(false));
+  }, [mobileMenuOpen]);
 
   useEffect(() => {
     try {
@@ -491,6 +515,42 @@ export function App() {
           )}
         </main>
       </div>
+
+      {/* Exit Confirmation Modal on Back Gesture */}
+      <Modal
+        open={exitConfirmOpen}
+        onClose={() => setExitConfirmOpen(false)}
+        title="¿Deseas salir de la aplicación?"
+        subtitle="Confirma si quieres cerrar o salir de Rhema Stock & Finanzas"
+        maxWidth="max-w-sm"
+        disableBackLayer
+      >
+        <div className="space-y-4 text-xs">
+          <p className="text-slate-600">
+            Si presionaste hacia atrás por accidente, puedes permanecer en tu pantalla actual sin
+            perder tu trabajo.
+          </p>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setExitConfirmOpen(false)}
+              className="rounded-lg border border-slate-200 bg-white px-4 py-2 font-medium text-slate-700 hover:bg-slate-50"
+            >
+              Quedarse
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setExitConfirmOpen(false);
+                confirmExitApp();
+              }}
+              className="rounded-lg bg-rose-600 px-4 py-2 font-semibold text-white hover:bg-rose-700"
+            >
+              Salir
+            </button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

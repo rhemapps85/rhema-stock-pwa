@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
+import { pushBackLayer } from '../../utils/backNavigation';
 
 interface ModalProps {
   open: boolean;
@@ -7,6 +8,7 @@ interface ModalProps {
   title: string;
   subtitle?: string;
   maxWidth?: string;
+  disableBackLayer?: boolean;
   children: React.ReactNode;
 }
 
@@ -16,8 +18,17 @@ export const Modal: React.FC<ModalProps> = ({
   title,
   subtitle,
   maxWidth = 'max-w-2xl',
+  disableBackLayer = false,
   children,
 }) => {
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  useEffect(() => {
+    if (!open || disableBackLayer) return;
+    return pushBackLayer(() => onCloseRef.current());
+  }, [open, disableBackLayer]);
+
   if (!open) return null;
 
   return (
