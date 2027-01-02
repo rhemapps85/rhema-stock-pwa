@@ -83,13 +83,18 @@ export const SalesPosModule: React.FC<Props> = ({
 
   const activeProducts = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return state.products.filter((p) => {
-      if (!p.activo) return false;
-      if (catTab !== 'ALL' && p.categoriaId !== catTab) return false;
-      if (q && !p.nombre.toLowerCase().includes(q) && !p.sku.toLowerCase().includes(q)) return false;
-      return true;
-    });
-  }, [state.products, catTab, search]);
+    return state.products
+      .filter((p) => {
+        if (!p.activo) return false;
+        const cat = catMap.get(p.categoriaId);
+        if (getAvailableStock(p) <= 0 && !cat?.permitirVentaSinStock) return false;
+        if (catTab !== 'ALL' && p.categoriaId !== catTab) return false;
+        if (q && !p.nombre.toLowerCase().includes(q) && !p.sku.toLowerCase().includes(q)) return false;
+        return true;
+      })
+      .slice()
+      .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es', { sensitivity: 'base' }));
+  }, [state.products, catMap, catTab, search]);
 
   const addToCart = (p: (typeof state.products)[number]) => {
     setCart((prev) => {
