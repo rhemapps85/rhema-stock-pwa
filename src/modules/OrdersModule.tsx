@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowRightCircle, Edit2, Eye, Plus, Trash2 } from 'lucide-react';
+import { ArrowRightCircle, Edit2, Eye, Plus, Search, Trash2 } from 'lucide-react';
 import { Modal } from '../components/ui/Modal';
 import { SearchableSelect } from '../components/ui/SearchableSelect';
 import { getBusinessLineNamesForCategoryIds } from '../store/accounting';
@@ -29,6 +29,8 @@ const ORDER_STATUSES: OrderStatus[] = [
 ];
 
 export const OrdersModule: React.FC<Props> = ({ state, applyAction }) => {
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [modalOpen, setModalOpen] = useState(false);
   const [editingOrder, setEditingOrder] = useState<Order | null>(null);
   const [viewingOrder, setViewingOrder] = useState<Order | null>(null);
@@ -185,9 +187,23 @@ export const OrdersModule: React.FC<Props> = ({ state, applyAction }) => {
     if (ok) setConvertOrder(null);
   };
 
+  const filteredOrders = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return state.orders.filter((o) => {
+      if (statusFilter !== 'ALL' && o.estado !== statusFilter) return false;
+      if (!q) return true;
+      return (
+        o.numero.toLowerCase().includes(q) ||
+        o.cliente.toLowerCase().includes(q) ||
+        (o.telefono || '').toLowerCase().includes(q) ||
+        o.lineas.some((l) => l.productoNombre.toLowerCase().includes(q))
+      );
+    });
+  }, [state.orders, search, statusFilter]);
+
   return (
     <div className="space-y-5">
-      <div className="flex items-center justify-between">
+      <div className="sticky top-[57px] sm:top-[61px] z-20 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white/95 backdrop-blur px-4 py-2.5 shadow-sm">
         <div>
           <h2 className="text-base font-semibold text-slate-900">Pedidos / Preventas / Encargos</h2>
           <p className="text-xs text-slate-500">
@@ -201,6 +217,34 @@ export const OrdersModule: React.FC<Props> = ({ state, applyAction }) => {
         >
           <Plus className="h-4 w-4" /> Nuevo Pedido
         </button>
+      </div>
+
+      {/* Buscador y filtro de estado */}
+      <div className="rounded-xl border border-slate-200 bg-white p-3.5 grid grid-cols-1 gap-2.5 sm:grid-cols-12 text-xs">
+        <div className="relative sm:col-span-8">
+          <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Buscar pedido por No., cliente, teléfono o producto..."
+            className="w-full rounded-lg border border-slate-200 pl-9 pr-3 py-2 focus:border-[#1E3A8A] focus:outline-none"
+          />
+        </div>
+        <div className="sm:col-span-4 flex items-center gap-2">
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2"
+          >
+            <option value="ALL">Todos los estados</option>
+            {ORDER_STATUSES.map((st) => (
+              <option key={st} value={st}>
+                {st}
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
 
       <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
@@ -219,7 +263,14 @@ export const OrdersModule: React.FC<Props> = ({ state, applyAction }) => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {state.orders.map((o) => (
+              {filteredOrders.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="py-8 text-center text-slate-400">
+                    No se encontraron pedidos con el filtro actual.
+                  </td>
+                </tr>
+              ) : (
+                filteredOrders.map((o) => (
                 <tr key={o.id} className="hover:bg-slate-50/70">
                   <td className="py-2.5 px-4 font-mono font-semibold text-slate-800">{o.numero}</td>
                   <td className="py-2.5 px-4">
@@ -318,7 +369,7 @@ export const OrdersModule: React.FC<Props> = ({ state, applyAction }) => {
                     </div>
                   </td>
                 </tr>
-              ))}
+              )))}
             </tbody>
           </table>
         </div>
